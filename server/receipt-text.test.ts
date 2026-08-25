@@ -19,4 +19,16 @@ describe("手動憑據文字解析", () => {
     expect(result.items).toHaveLength(2);
     expect(result.items[0]).toMatchObject({ title: "培養土", amount: 240, major: "home" });
   });
+
+  it("能將常見賣場品項分流到饁膳、居業、輿隸、雅趣與雜事", () => {
+    const result = parseReceiptText(`日常採買\n冷凍水餃 1 129 129\n垃圾袋 1 89 89\n汽油 1 1000 1000\n尿布 1 399 399\n掛號費 1 150 150\n合計 1767`);
+
+    expect(result.items).toEqual(expect.arrayContaining([
+      expect.objectContaining({ title: "冷凍水餃", major: "food" }),
+      expect.objectContaining({ title: "垃圾袋", major: "home" }),
+      expect.objectContaining({ title: "汽油", major: "transport" }),
+      expect.objectContaining({ title: "尿布", major: "culture" }),
+      expect.objectContaining({ title: "掛號費", major: "misc" }),
+    ]));
+  });
 });

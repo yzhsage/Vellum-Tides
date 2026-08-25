@@ -29,10 +29,11 @@ function parseDate(text: string) {
 
 function inferMajor(title: string): LedgerMajor | null {
   const normalised = title.toLocaleLowerCase();
-  if (/(?:飯|麵|米|菜|肉|魚|蛋|奶|乳|飲|茶|咖啡|水果|餅|食|便當|零食)/.test(normalised)) return "food";
-  if (/(?:衛生|清潔|洗衣|廁紙|燈泡|電池|收納|家具|家電|土|盆栽|園藝|寵物)/.test(normalised)) return "home";
-  if (/(?:油|停車|車票|捷運|公車|計程|輪胎|保養|洗車)/.test(normalised)) return "transport";
-  if (/(?:書|玩具|課程|學費|電影|展覽|旅遊|文具|遊戲)/.test(normalised)) return "culture";
+  if (/(?:飯|麵|米|菜|蔬|菇|豆|瓜|肉|雞|豬|牛|羊|魚|蝦|蟹|貝|蛋|奶|乳|豆腐|飲|茶|咖啡|果|餅|麵包|吐司|麥片|穀|食|便當|零食|冷凍|熟食|醬|鹽|糖|醋|食用油|調味|咖哩|湯|酒)/.test(normalised)) return "food";
+  if (/(?:衛生|清潔|洗衣|洗碗|廁紙|紙巾|濕巾|垃圾袋|保鮮|燈泡|電池|收納|家具|家電|家飾|培養土|盆栽土|盆栽|園藝|植栽|肥料|種子|花器|寵物|抹布|拖把|掃把|牙刷|牙膏|洗髮|沐浴|除濕|驅蟲|五金|工具)/.test(normalised)) return "home";
+  if (/(?:汽油|加油|停車|車票|捷運|公車|客運|火車|高鐵|計程|叫車|輪胎|保養|洗車|機油|充電)/.test(normalised)) return "transport";
+  if (/(?:繪本|童書|玩具|課程|學費|補習|才藝|電影|展覽|旅遊|住宿|文具|遊戲|運動|露營|手作|相機|門票|尿布|嬰兒|幼兒)/.test(normalised)) return "culture";
+  if (/(?:藥|醫|診|掛號|保險|禮金|紅包|手續費|帳單|稅金)/.test(normalised)) return "misc";
   return null;
 }
 
