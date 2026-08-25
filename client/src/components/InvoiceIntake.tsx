@@ -219,6 +219,7 @@ export function InvoiceIntake({
       if (!accessToken) throw new Error("登入憑證已失效，請重新登入後再試。");
       const segmentResults: OcrResult[] = [];
       const unavailableSegments: number[] = [];
+      let quotaReachedAt: number | null = null;
       for (let index = 0; index < preparedSegments.length; index += 1) {
         const segment = preparedSegments[index];
         const progress = preparedSegments.length > 1 ? `正在析讀長憑據第 ${index + 1}／${preparedSegments.length} 段…` : "正在摘錄憑據…";
@@ -227,8 +228,14 @@ export function InvoiceIntake({
           segmentResults.push(await requestOcr(accessToken, segment.imageDataUrl, segment.mode, segment.position));
         } catch (error) {
           if (error instanceof OcrRequestError && preparedSegments.length > 1) {
+            const isQuotaError: boolean = error.code === "GEMINI_QUOTA";
             const canKeepPartialResult = canKeepPartialReceiptResult(error.code);
             if (canKeepPartialResult) {
+              if (isQuotaError) {
+                quotaReachedAt = index + 1;
+                for (let remainingIndex = index; remainingIndex < preparedSegments.length; remainingIndex += 1) unavailableSegments.push(remainingIndex + 1);
+                break;
+              }
               unavailableSegments.push(index + 1);
               continue;
             }
@@ -238,11 +245,16 @@ export function InvoiceIntake({
         }
         if (index < preparedSegments.length - 1) await new Promise(resolve => window.setTimeout(resolve, 450));
       }
-      if (!segmentResults.length) throw new OcrRequestError(`長憑據第 ${unavailableSegments.join("、")}／${preparedSegments.length} 段皆暫時無法回應，請稍後再試或改用貼上單據文字。`, "GEMINI_UPSTREAM_UNAVAILABLE");
+      if (!segmentResults.length) {
+        if (quotaReachedAt) throw new OcrRequestError("觀圖析字服務目前額度已滿，尚未取得可預填的片段；請稍後再試，或在手動憑據貼上單據文字後按「析讀貼上內容」。", "GEMINI_QUOTA");
+        throw new OcrRequestError(`長憑據第 ${unavailableSegments.join("、")}／${preparedSegments.length} 段皆暫時無法回應，請稍後再試或改用貼上單據文字。`, "GEMINI_UPSTREAM_UNAVAILABLE");
+      }
       const result = mergeOcrResults(segmentResults);
       applyOcrResult(result);
       const segmentDescription = preparedSegments.length > 1 ? `已逐段合併 ${preparedSegments.length} 段憑據內容，` : "";
-      if (unavailableSegments.length) {
+      if (quotaReachedAt) {
+        toast.warning("已預填額度用盡前可讀的憑據內容。", { description: `已帶入前 ${segmentResults.length} 段內容；第 ${unavailableSegments.join("、")}／${preparedSegments.length} 段尚未辨讀，請稍後再試，或貼上單據文字以補足其餘名目。` });
+      } else if (unavailableSegments.length) {
         toast.warning("已預填可辨讀的憑據片段。", { description: `長憑據第 ${unavailableSegments.join("、")}／${preparedSegments.length} 段暫時無法回應；其餘內容已帶入 ${result.items.length} 項名目，請補寫缺漏或改用貼上單據文字。` });
       } else {
         toast.success("已預填逐項歸類。", { description: `${segmentDescription}已帶入 ${result.items.length} 項名目、金額與大目建議；請校對後暫存至第二步。` });

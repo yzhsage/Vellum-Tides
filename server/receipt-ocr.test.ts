@@ -18,19 +18,25 @@ describe("長憑據分段觀圖析字", () => {
   it("僅對可恢復的上游服務中斷保留已成功的分段結果", () => {
     expect(canKeepPartialReceiptResult("GEMINI_UPSTREAM_UNAVAILABLE")).toBe(true);
     expect(canKeepPartialReceiptResult("GEMINI_GENERATION_CONNECTION")).toBe(true);
+    expect(canKeepPartialReceiptResult("GEMINI_QUOTA")).toBe(true);
     expect(canKeepPartialReceiptResult("GEMINI_GENERATION_TIMEOUT")).toBe(false);
     expect(canKeepPartialReceiptResult("AUTH_EXPIRED")).toBe(false);
   });
 
-  it("僅對高而密集的憑據建立有重疊的頂、中、底三段，普通照片維持單次辨讀", () => {
+  it("一般長憑據以兩段重疊降低請求數，僅極長影像才使用頂、中、底三段，普通照片維持單次辨讀", () => {
     expect(buildReceiptSegmentPlan(1200, 900)).toEqual([{ mode: "full", position: "full", sourceY: 0, sourceHeight: 900 }]);
 
     const segments = buildReceiptSegmentPlan(864, 1257);
-    expect(segments.map(segment => segment.position)).toEqual(["top", "middle", "bottom"]);
+    expect(segments.map(segment => segment.position)).toEqual(["top", "bottom"]);
     expect(segments[0].sourceY).toBe(0);
     expect(segments[0].sourceY + segments[0].sourceHeight).toBeGreaterThan(segments[1].sourceY);
-    expect(segments[1].sourceY + segments[1].sourceHeight).toBeGreaterThan(segments[2].sourceY);
-    expect(segments[2].sourceY + segments[2].sourceHeight).toBe(1257);
+    expect(segments[1].sourceY + segments[1].sourceHeight).toBe(1257);
+
+    const extremeSegments = buildReceiptSegmentPlan(800, 2_100);
+    expect(extremeSegments.map(segment => segment.position)).toEqual(["top", "middle", "bottom"]);
+    expect(extremeSegments[0].sourceY + extremeSegments[0].sourceHeight).toBeGreaterThan(extremeSegments[1].sourceY);
+    expect(extremeSegments[1].sourceY + extremeSegments[1].sourceHeight).toBeGreaterThan(extremeSegments[2].sourceY);
+    expect(extremeSegments[2].sourceY + extremeSegments[2].sourceHeight).toBe(2_100);
   });
 
   it("合併分段結果時保留眉批與總額，並依名目、數量、金額移除重疊區域的重複品項", () => {

@@ -31,11 +31,13 @@ export type OcrResult = {
 
 const LONG_RECEIPT_MIN_HEIGHT = 1_000;
 const LONG_RECEIPT_MIN_RATIO = 1.3;
-const SEGMENT_SHARE = 0.43;
+const EXTREME_RECEIPT_RATIO = 2.4;
+const TWO_SEGMENT_SHARE = 0.58;
+const THREE_SEGMENT_SHARE = 0.43;
 const MAX_MERGED_ITEMS = 30;
 
 export function canKeepPartialReceiptResult(code: string | undefined) {
-  return code === "GEMINI_UPSTREAM_UNAVAILABLE" || code === "GEMINI_GENERATION_CONNECTION";
+  return code === "GEMINI_UPSTREAM_UNAVAILABLE" || code === "GEMINI_GENERATION_CONNECTION" || code === "GEMINI_QUOTA";
 }
 
 export function buildReceiptSegmentPlan(width: number, height: number): ReceiptSegmentPlan[] {
@@ -43,10 +45,11 @@ export function buildReceiptSegmentPlan(width: number, height: number): ReceiptS
     return [{ mode: "full", position: "full", sourceY: 0, sourceHeight: Math.max(1, height) }];
   }
 
-  const sourceHeight = Math.max(1, Math.round(height * SEGMENT_SHARE));
+  const needsThreeSegments = height / width >= EXTREME_RECEIPT_RATIO;
+  const sourceHeight = Math.max(1, Math.round(height * (needsThreeSegments ? THREE_SEGMENT_SHARE : TWO_SEGMENT_SHARE)));
   const maximumY = Math.max(0, height - sourceHeight);
-  const candidateYs = [0, Math.round(maximumY / 2), maximumY];
-  const positions: OcrSegmentPosition[] = ["top", "middle", "bottom"];
+  const candidateYs = needsThreeSegments ? [0, Math.round(maximumY / 2), maximumY] : [0, maximumY];
+  const positions: OcrSegmentPosition[] = needsThreeSegments ? ["top", "middle", "bottom"] : ["top", "bottom"];
 
   return positions.map((position, index) => ({
     mode: "segment",
