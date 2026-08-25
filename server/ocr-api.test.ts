@@ -122,6 +122,26 @@ describe("原生觀圖析字 Vercel 函式", () => {
     expect(capture.result().body).toMatchObject({ items: [{ title: "雙味會奶茶", quantity: 4, amount: 356, unit_price: 89, major: "food" }] });
   });
 
+  it("長憑據分段模式僅要求本段可見內容，並以較小項目上限與輸出預算縮短單次辨讀", async () => {
+    vi.stubEnv("VITE_SUPABASE_URL", "https://example.supabase.co");
+    vi.stubEnv("VITE_SUPABASE_PUBLISHABLE_KEY", "publishable-test-key");
+    vi.stubEnv("GEMINI_API_KEY", "gemini-test-key");
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response("{}", { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ models: [{ name: "models/gemini-2.5-flash-lite", supportedGenerationMethods: ["generateContent"] }] }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify({ seller_name: "", invoice_number: "", invoice_date: "", random_code: "", total_amount: 0, confidence: 0.8, items: [{ title: "鮮乳", quantity: 1, amount: 89, major: "food" }] }) }] } }] }), { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    const capture = createResponse();
+
+    await handler({ method: "POST", body: { accessToken: "a".repeat(24), imageDataUrl: "data:image/jpeg;base64,aGVsbG8=", mode: "segment", segmentPosition: "middle" } }, capture.response);
+
+    const requestPayload = JSON.parse(String(fetchMock.mock.calls[2]?.[1]?.body));
+    expect(requestPayload.generationConfig).toMatchObject({ responseMimeType: "application/json", maxOutputTokens: 1024 });
+    expect(requestPayload.contents[0].parts[0].text).toContain("中段分段");
+    expect(requestPayload.contents[0].parts[0].text).toContain("items 至多 10 項");
+    expect(capture.result().body).toMatchObject({ items: [{ title: "鮮乳", unit_price: 89 }] });
+  });
+
   it("模型列表無可用文字生成模型時，不猜測固定模型名稱並回傳可供手機端分類的模型錯誤代碼", async () => {
     vi.stubEnv("VITE_SUPABASE_URL", "https://example.supabase.co");
     vi.stubEnv("VITE_SUPABASE_PUBLISHABLE_KEY", "publishable-test-key");

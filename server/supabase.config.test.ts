@@ -61,6 +61,10 @@ describe("Supabase 公開連線設定", () => {
     expect(nativeOcr).not.toContain("@shared/");
     expect(nativeOcr).not.toContain("@trpc/");
     expect(intakeSource).toContain("prepareOcrImage");
+    expect(intakeSource).toContain("prepareOcrImages");
+    expect(intakeSource).toContain("buildReceiptSegmentPlan");
+    expect(intakeSource).toContain("mergeOcrResults");
+    expect(intakeSource).toContain("segmentPosition");
     expect(intakeSource).toContain('fetch("/api/ocr"');
     expect(intakeSource).toContain('canvas.toDataURL("image/jpeg", quality)');
     expect(intakeSource).toContain("MAX_OCR_DATA_URL_LENGTH = 1_800_000");
@@ -68,6 +72,8 @@ describe("Supabase 公開連線設定", () => {
     expect(nativeOcr).toContain("MAX_SAFE_IMAGE_DATA_URL_LENGTH = 1_800_000");
     expect(nativeOcr).toContain("GEMINI_CATALOG_TIMEOUT_MS = 12_000");
     expect(nativeOcr).toContain("GEMINI_GENERATION_TIMEOUT_MS = 52_000");
+    expect(nativeOcr).toContain("GEMINI_SEGMENT_TIMEOUT_MS = 44_000");
+    expect(nativeOcr).toContain("MAX_SEGMENT_OCR_ITEMS = 10");
     expect(nativeOcr).toContain("GEMINI_CATALOG_CONNECTION");
     expect(nativeOcr).toContain("GEMINI_GENERATION_CONNECTION");
     expect(nativeOcr).toContain("maxDuration: 60");
@@ -300,7 +306,7 @@ describe("Supabase 公開連線設定", () => {
       "tags: (item.tags ?? []).join(\" \")",
       "已預填逐項歸類。",
     ]) expect(intakeSource).toContain(token);
-    for (const token of ["const majors", "majors.has(item.major)", "cleanTags", "inline_data", "只回覆精簡 JSON", "maxOutputTokens: 2048"]) expect(ocrSource).toContain(token);
+    for (const token of ["const majors", "majors.has(item.major)", "cleanTags", "inline_data", "只回覆精簡 JSON", "maxOutputTokens: ocrDetails.maxOutputTokens", "MAX_SEGMENT_OCR_ITEMS = 10"]) expect(ocrSource).toContain(token);
     for (const token of ["line.major in MAJOR_META", "major: rawMajor", "tags: normaliseTags(Array.isArray(line.tags)"]) expect(ledgerSource).toContain(token);
   });
 

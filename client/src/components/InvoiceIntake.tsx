@@ -4,6 +4,7 @@ import { BrowserMultiFormatReader } from "@zxing/browser";
 import { type ChangeEvent, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { supabase } from "@/lib/supabase";
+import { buildReceiptSegmentPlan, mergeOcrResults, type OcrMode, type OcrResult, type OcrSegmentPosition, type ReceiptSegmentPlan } from "@/lib/receipt-ocr";
 
 type IntakeSource = "photo_ocr" | "qr_barcode" | "manual";
 type Member = { user_id: string; display_name: string };
@@ -11,7 +12,6 @@ type DraftItem = { key: string; title: string; quantity: string; unit_price: str
 type DraftInvoice = { seller_name: string; invoice_number: string; invoice_date: string; random_code: string; total_amount: string; barcode_text: string; confidence: number | null };
 type PendingItem = { id: string; title: string; amount: number; major: LedgerMajor | null; tags: string[]; handled_by: string | null; classification_confirmed: boolean };
 type PendingInvoice = { id: string; seller_name: string; invoice_date: string | null; total_amount: number; invoice_items: PendingItem[] };
-type OcrResult = { seller_name: string; invoice_number: string; invoice_date: string; random_code: string; total_amount: number; confidence: number; items: Array<{ title: string; quantity: number; unit_price: number; amount: number; major: LedgerMajor | null; tags: string[] }> };
 type OcrErrorBody = { message?: string; code?: string };
 
 class OcrRequestError extends Error {
@@ -45,7 +45,9 @@ function loadReceiptImage(file: File) {
   });
 }
 
-async function prepareOcrImage(file: File) {
+type PreparedOcrSegment = ReceiptSegmentPlan & { imageDataUrl: string };
+
+async function prepareOcrImages(file: File): Promise<PreparedOcrSegment[]> {
   if (!file.type.startsWith("image/")) throw new Error("請選擇圖片檔案。");
   if (file.size > MAX_OCR_SOURCE_BYTES) throw new Error("照片檔案過大，請拍攝完整憑據後再試，或先裁去周遭背景。");
 
@@ -54,17 +56,22 @@ async function prepareOcrImage(file: File) {
     const scale = Math.min(1, maximumEdge / Math.max(image.naturalWidth, image.naturalHeight));
     const width = Math.max(1, Math.round(image.naturalWidth * scale));
     const height = Math.max(1, Math.round(image.naturalHeight * scale));
-    const canvas = document.createElement("canvas");
-    canvas.width = width;
-    canvas.height = height;
-    const context = canvas.getContext("2d");
-    if (!context) throw new Error("此裝置無法整理照片，請改選較小的 JPG 圖片。");
-    context.fillStyle = "#ffffff";
-    context.fillRect(0, 0, width, height);
-    context.drawImage(image, 0, 0, width, height);
+    const segmentPlan = buildReceiptSegmentPlan(width, height);
     for (const quality of [0.78, 0.65, 0.52]) {
-      const dataUrl = canvas.toDataURL("image/jpeg", quality);
-      if (dataUrl.length <= MAX_OCR_DATA_URL_LENGTH) return dataUrl;
+      const prepared = segmentPlan.map(segment => {
+        const canvas = document.createElement("canvas");
+        canvas.width = width;
+        canvas.height = segment.sourceHeight;
+        const context = canvas.getContext("2d");
+        if (!context) throw new Error("此裝置無法整理照片，請改選較小的 JPG 圖片。");
+        context.fillStyle = "#ffffff";
+        context.fillRect(0, 0, width, segment.sourceHeight);
+        context.drawImage(image, 0, segment.sourceY / scale, width / scale, segment.sourceHeight / scale, 0, 0, width, segment.sourceHeight);
+        return { ...segment, imageDataUrl: canvas.toDataURL("image/jpeg", quality) };
+      });
+      if (prepared.every(segment => segment.imageDataUrl.length <= MAX_OCR_DATA_URL_LENGTH)) {
+        return prepared;
+      }
     }
   }
   throw new Error("照片整理後仍過大，請靠近憑據重拍或裁去周遭背景後再試。");
@@ -95,13 +102,13 @@ function displayOcrError(error: unknown) {
   return message;
 }
 
-async function requestOcr(accessToken: string, imageDataUrl: string): Promise<OcrResult> {
+async function requestOcr(accessToken: string, imageDataUrl: string, mode: OcrMode, segmentPosition: OcrSegmentPosition): Promise<OcrResult> {
   for (let attempt = 0; attempt < 2; attempt += 1) {
     try {
       const response = await fetch("/api/ocr", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ accessToken, imageDataUrl }),
+        body: JSON.stringify({ accessToken, imageDataUrl, mode, segmentPosition }),
         cache: "no-store",
       });
       const responseText = await response.text();
@@ -162,6 +169,7 @@ export function InvoiceIntake({
   const qrSessionRef = useRef(0);
   const [scanningQr, setScanningQr] = useState(false);
   const [ocrPending, setOcrPending] = useState(false);
+  const [ocrProgress, setOcrProgress] = useState<string | null>(null);
 
   const stopQrScanner = () => {
     qrSessionRef.current += 1;
@@ -182,10 +190,17 @@ export function InvoiceIntake({
     if (!supabase) return;
     setOcrPending(true);
     try {
-      const [{ data: sessionResult }, imageDataUrl] = await Promise.all([supabase.auth.getSession(), prepareOcrImage(file)]);
+      const [{ data: sessionResult }, preparedSegments] = await Promise.all([supabase.auth.getSession(), prepareOcrImages(file)]);
       const accessToken = sessionResult.session?.access_token;
       if (!accessToken) throw new Error("登入憑證已失效，請重新登入後再試。");
-      const result = await requestOcr(accessToken, imageDataUrl);
+      const segmentResults: OcrResult[] = [];
+      for (let index = 0; index < preparedSegments.length; index += 1) {
+        const segment = preparedSegments[index];
+        const progress = preparedSegments.length > 1 ? `正在析讀長憑據第 ${index + 1}／${preparedSegments.length} 段…` : "正在摘錄憑據…";
+        setOcrProgress(progress);
+        segmentResults.push(await requestOcr(accessToken, segment.imageDataUrl, segment.mode, segment.position));
+      }
+      const result = mergeOcrResults(segmentResults);
       setInvoice({
         seller_name: result.seller_name,
         invoice_number: result.invoice_number,
@@ -198,11 +213,13 @@ export function InvoiceIntake({
       setItems(result.items.length ? result.items.map(item => ({
         key: crypto.randomUUID(), title: item.title, quantity: String(item.quantity || 1), unit_price: item.unit_price ? String(item.unit_price) : "", amount: item.amount ? String(item.amount) : "", major: item.major ?? "", tags: (item.tags ?? []).join(" "), handled_by: userId,
       })) : [emptyItem(userId)]);
-      toast.success("已預填逐項歸類。", { description: `已帶入 ${result.items.length} 項名目、金額與大目建議；請校對後暫存至第二步。` });
+      const segmentDescription = preparedSegments.length > 1 ? `已逐段合併 ${preparedSegments.length} 段憑據內容，` : "";
+      toast.success("已預填逐項歸類。", { description: `${segmentDescription}已帶入 ${result.items.length} 項名目、金額與大目建議；請校對後暫存至第二步。` });
     } catch (error) {
       toast.error("觀圖析字未完成。", { description: `${displayOcrError(error)} 可切換到手動憑據，繼續建立品項。` });
     } finally {
       setOcrPending(false);
+      setOcrProgress(null);
     }
   };
 
@@ -298,7 +315,7 @@ export function InvoiceIntake({
       <h2 className="mt-2 font-vellum text-3xl font-black text-ink-700">憑據入冊</h2>
       <p className="mt-3 max-w-2xl text-sm leading-6 text-moss-700">觀圖析字會先摘錄品項，再預填逐項名目、金額、大目與可辨識的符契；只需校對有疑義的地方，暫存後即可在本頁第二步歸帳。</p>
       <div className="mt-6 grid gap-2 sm:grid-cols-3">{([ ["photo_ocr", Camera, "觀圖析字"], ["qr_barcode", QrCode, "鏡觀條印"], ["manual", Plus, "手動憑據"] ] as const).map(([value, Icon, label]) => <button key={value} type="button" onClick={() => { if (value !== "qr_barcode") stopQrScanner(); setSource(value); }} className={`flex items-center justify-center gap-2 rounded-xl border px-4 py-3 text-sm font-bold transition ${source === value ? "border-moss-700 bg-moss-700 text-vellum-50" : "border-moss-300 bg-vellum-50/75 text-moss-700 hover:bg-moss-100"}`}><Icon size={17} />{label}</button>)}</div>
-      {source === "photo_ocr" && <div className="mt-5 rounded-2xl border border-dashed border-moss-300 bg-vellum-50/65 p-5"><input ref={cameraRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={event => void handlePhoto(event)} /><input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={event => void handlePhoto(event)} /><div className="grid gap-3 sm:grid-cols-2"><button type="button" disabled={ocrPending} onClick={() => cameraRef.current?.click()} className="flex items-center justify-center gap-2 rounded-xl bg-ink-700 px-4 py-3 font-bold text-vellum-50 disabled:opacity-60">{ocrPending ? <Loader2 className="animate-spin" size={18} /> : <Camera size={18} />}{ocrPending ? "正在摘錄憑據…" : "開啟相機拍攝"}</button><button type="button" disabled={ocrPending} onClick={() => fileRef.current?.click()} className="flex items-center justify-center gap-2 rounded-xl border border-moss-300 bg-moss-100/55 px-4 py-3 font-bold text-moss-700 disabled:opacity-60"><FilePenLine size={18} />選擇既有照片</button></div><p className="mt-3 text-center text-xs leading-5 text-moss-700">在手機上，「開啟相機拍攝」會優先交由後鏡頭取景；桌面則自然改為選檔。影像只供本次析字、不會保存。送出前會自動縮放並轉為相容格式，以兼顧 iPhone、Android 與服務端的傳送限制；析字後會預填逐項名目、金額、大目與符契建議。</p></div>}
+      {source === "photo_ocr" && <div className="mt-5 rounded-2xl border border-dashed border-moss-300 bg-vellum-50/65 p-5"><input ref={cameraRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={event => void handlePhoto(event)} /><input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={event => void handlePhoto(event)} /><div className="grid gap-3 sm:grid-cols-2"><button type="button" disabled={ocrPending} onClick={() => cameraRef.current?.click()} className="flex items-center justify-center gap-2 rounded-xl bg-ink-700 px-4 py-3 font-bold text-vellum-50 disabled:opacity-60">{ocrPending ? <Loader2 className="animate-spin" size={18} /> : <Camera size={18} />}{ocrPending ? (ocrProgress ?? "正在摘錄憑據…") : "開啟相機拍攝"}</button><button type="button" disabled={ocrPending} onClick={() => fileRef.current?.click()} className="flex items-center justify-center gap-2 rounded-xl border border-moss-300 bg-moss-100/55 px-4 py-3 font-bold text-moss-700 disabled:opacity-60"><FilePenLine size={18} />選擇既有照片</button></div><p aria-live="polite" className="mt-3 text-center text-xs leading-5 text-moss-700">{ocrPending && ocrProgress ? ocrProgress : "在手機上，「開啟相機拍攝」會優先交由後鏡頭取景；桌面則自然改為選檔。長而密集的憑據會自動裁為重疊的三段，逐段析讀後合併去除重複品項；影像只供本次析字、不會保存。"}</p></div>}
       {source === "qr_barcode" && <div className="mt-5 space-y-4 rounded-2xl border border-dashed border-moss-300 bg-vellum-50/65 p-5"><div className="flex flex-wrap items-center justify-between gap-3"><div><h3 className="font-bold text-moss-700">鏡觀條印</h3><p className="mt-1 text-xs leading-5 text-moss-700">請允許相機權限，並讓直紋條契或方陣圖印保持在取景框內。觀得的文字會帶入下方欄位。</p></div>{scanningQr ? <button type="button" onClick={stopQrScanner} className="rounded-xl border border-ochre-300 bg-ochre-100/55 px-4 py-2.5 text-sm font-bold text-ochre-700">止住取景</button> : <button type="button" onClick={() => void startQrScanner()} className="inline-flex items-center gap-2 rounded-xl bg-ink-700 px-4 py-2.5 text-sm font-bold text-vellum-50"><Camera size={17} />開啟鏡觀</button>}</div><div className="overflow-hidden rounded-xl border border-moss-300 bg-ink-700"><video ref={qrVideoRef} muted playsInline className="aspect-video w-full object-cover" /></div><label className="block text-sm font-semibold text-ink-700"><span className="mb-1.5 block">條印文字</span><textarea value={invoice.barcode_text} onChange={event => setInvoice(current => ({ ...current, barcode_text: event.target.value }))} className={`${fieldClass} min-h-24 resize-y`} placeholder="也可手動貼上鏡觀所得的文字；尚未串接官方明細服務時，仍可在下方補寫品項。" /></label></div>}
     </article>
 
