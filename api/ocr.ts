@@ -34,6 +34,7 @@ const MAX_SEGMENT_OCR_ITEMS = 10;
 const GEMINI_CATALOG_TIMEOUT_MS = 12_000;
 const GEMINI_GENERATION_TIMEOUT_MS = 52_000;
 const GEMINI_SEGMENT_TIMEOUT_MS = 44_000;
+const GEMINI_UPSTREAM_RETRY_DELAY_MS = 700;
 
 class GeminiTransportError extends Error {
   constructor(readonly reason: "timeout" | "connection") {
@@ -137,6 +138,10 @@ async function fetchGemini(input: string, init: RequestInit, timeoutMs: number) 
   }
 }
 
+function pause(milliseconds: number) {
+  return new Promise<void>(resolve => setTimeout(resolve, milliseconds));
+}
+
 function availableGeminiModels(value: unknown) {
   const payload = asRecord(value);
   const models = Array.isArray(payload?.models) ? payload.models.map(asRecord).filter((model): model is Record<string, unknown> => Boolean(model)) : [];
@@ -215,19 +220,23 @@ export default async function handler(req: RequestLike, res: ResponseLike) {
     let responseOk = false;
     for (const model of geminiModels) {
       let response: Response;
-      try {
-        response = await fetchGemini(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(geminiKey)}`, {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: requestBody,
-        }, ocrDetails.timeoutMs);
-      } catch (error) {
-        if (error instanceof GeminiTransportError && error.reason === "timeout") return sendError(res, 502, "GEMINI_GENERATION_TIMEOUT", ocrDetails.mode === "segment" ? "觀圖析字在長憑據其中一段的影像辨讀階段逾時。請稍後再試，或先改用手動憑據。" : "觀圖析字在影像辨讀階段逾時。已保留較長等待時間；請稍後再試，或改用更近、更清晰的憑據照片。");
-        return sendError(res, 502, "GEMINI_GENERATION_CONNECTION", "觀圖析字已開始影像辨讀，但無法連線至辨讀服務。請稍後再試或改用手動憑據。");
+      for (let upstreamAttempt = 0; upstreamAttempt < 2; upstreamAttempt += 1) {
+        try {
+          response = await fetchGemini(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(geminiKey)}`, {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: requestBody,
+          }, ocrDetails.timeoutMs);
+        } catch (error) {
+          if (error instanceof GeminiTransportError && error.reason === "timeout") return sendError(res, 502, "GEMINI_GENERATION_TIMEOUT", ocrDetails.mode === "segment" ? "觀圖析字在長憑據其中一段的影像辨讀階段逾時。請稍後再試，或先改用手動憑據。" : "觀圖析字在影像辨讀階段逾時。已保留較長等待時間；請稍後再試，或改用更近、更清晰的憑據照片。");
+          return sendError(res, 502, "GEMINI_GENERATION_CONNECTION", "觀圖析字已開始影像辨讀，但無法連線至辨讀服務。請稍後再試或改用手動憑據。");
+        }
+        responseStatus = response.status;
+        responseText = await response.text();
+        responseOk = response.ok;
+        if (!(response.status >= 500 && response.status < 600 && upstreamAttempt === 0)) break;
+        await pause(GEMINI_UPSTREAM_RETRY_DELAY_MS);
       }
-      responseStatus = response.status;
-      responseText = await response.text();
-      responseOk = response.ok;
       if (response.ok || response.status !== 404) break;
     }
     if (!responseOk) return geminiFailure(res, responseStatus);

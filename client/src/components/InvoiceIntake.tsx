@@ -1,10 +1,11 @@
 import { MAJOR_META, MAJORS_BY_DIRECTION, normaliseTags, type LedgerMajor } from "@shared/ledger";
-import { Camera, CheckCircle2, FilePenLine, Loader2, Plus, QrCode, Sparkles, Trash2 } from "lucide-react";
+import { Camera, CheckCircle2, ClipboardPaste, FilePenLine, Loader2, Plus, QrCode, Sparkles, Trash2 } from "lucide-react";
 import { BrowserMultiFormatReader } from "@zxing/browser";
 import { type ChangeEvent, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { supabase } from "@/lib/supabase";
-import { buildReceiptSegmentPlan, mergeOcrResults, type OcrMode, type OcrResult, type OcrSegmentPosition, type ReceiptSegmentPlan } from "@/lib/receipt-ocr";
+import { buildReceiptSegmentPlan, canKeepPartialReceiptResult, mergeOcrResults, type OcrMode, type OcrResult, type OcrSegmentPosition, type ReceiptSegmentPlan } from "@/lib/receipt-ocr";
+import { parseReceiptText } from "@/lib/receipt-text";
 
 type IntakeSource = "photo_ocr" | "qr_barcode" | "manual";
 type Member = { user_id: string; display_name: string };
@@ -80,6 +81,7 @@ async function prepareOcrImages(file: File): Promise<PreparedOcrSegment[]> {
 function displayOcrError(error: unknown) {
   const message = error instanceof Error ? error.message : "照片辨識暫時無法完成。";
   const code = error instanceof OcrRequestError ? error.code : undefined;
+  const segment = message.match(/^(長憑據第\s*\d+／\d+\s*段)[：:]/)?.[1];
   const guidance: Record<string, string> = {
     INVALID_INPUT: "照片或登入資料格式不符，請重新登入，並改選一張清晰的 JPG、PNG 或 WebP 憑據。",
     AUTH_EXPIRED: "登入憑證已失效，請先重新登入後再試。",
@@ -95,7 +97,7 @@ function displayOcrError(error: unknown) {
     OCR_PAYLOAD_TOO_LARGE: "照片整理後仍超過可安全傳送的大小，請靠近憑據重拍或裁去周遭背景後再試。",
     OCR_NETWORK_UNAVAILABLE: "手機與觀圖析字服務的連線暫時中斷，已自動重試一次仍未成功；請確認網路後再試。",
   };
-  if (code && guidance[code]) return guidance[code];
+  if (code && guidance[code]) return `${segment ? `${segment}：` : ""}${guidance[code]}`;
   if (/Unexpected token|not valid JSON|page could not be found|expected pattern/i.test(message)) {
     return "觀圖析字服務的連線暫時未完成，請稍後重試；仍可切換手動憑據繼續建立品項。";
   }
@@ -120,7 +122,13 @@ async function requestOcr(accessToken: string, imageDataUrl: string, mode: OcrMo
       }
       if (!response.ok) {
         const errorBody = body as OcrErrorBody;
-        throw new OcrRequestError(errorBody.message || "觀圖析字服務暫時無法完成。", errorBody.code);
+        const requestError = new OcrRequestError(errorBody.message || "觀圖析字服務暫時無法完成。", errorBody.code);
+        const retryableUpstreamCode = requestError.code === "GEMINI_UPSTREAM_UNAVAILABLE" || requestError.code === "GEMINI_GENERATION_CONNECTION";
+        if (attempt === 0 && retryableUpstreamCode) {
+          await new Promise(resolve => window.setTimeout(resolve, 1_400));
+          continue;
+        }
+        throw requestError;
       }
       return body as OcrResult;
     } catch (error) {
@@ -170,6 +178,7 @@ export function InvoiceIntake({
   const [scanningQr, setScanningQr] = useState(false);
   const [ocrPending, setOcrPending] = useState(false);
   const [ocrProgress, setOcrProgress] = useState<string | null>(null);
+  const [receiptText, setReceiptText] = useState("");
 
   const stopQrScanner = () => {
     qrSessionRef.current += 1;
@@ -183,6 +192,21 @@ export function InvoiceIntake({
   const updateItem = (key: string, patch: Partial<DraftItem>) => setItems(current => current.map(item => item.key === key ? { ...item, ...patch } : item));
   const appendTag = (key: string, tag: string) => setItems(current => current.map(item => item.key === key ? { ...item, tags: normaliseTags(`${item.tags} ${tag}`).join(" ") } : item));
 
+  const applyOcrResult = (result: OcrResult) => {
+    setInvoice({
+      seller_name: result.seller_name,
+      invoice_number: result.invoice_number,
+      invoice_date: result.invoice_date || new Date().toISOString().slice(0, 10),
+      random_code: result.random_code,
+      total_amount: result.total_amount ? String(result.total_amount) : "",
+      barcode_text: "",
+      confidence: result.confidence,
+    });
+    setItems(result.items.length ? result.items.map(item => ({
+      key: crypto.randomUUID(), title: item.title, quantity: String(item.quantity || 1), unit_price: item.unit_price ? String(item.unit_price) : "", amount: item.amount ? String(item.amount) : "", major: item.major ?? "", tags: (item.tags ?? []).join(" "), handled_by: userId,
+    })) : [emptyItem(userId)]);
+  };
+
   const handlePhoto = async (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     event.target.value = "";
@@ -194,33 +218,50 @@ export function InvoiceIntake({
       const accessToken = sessionResult.session?.access_token;
       if (!accessToken) throw new Error("登入憑證已失效，請重新登入後再試。");
       const segmentResults: OcrResult[] = [];
+      const unavailableSegments: number[] = [];
       for (let index = 0; index < preparedSegments.length; index += 1) {
         const segment = preparedSegments[index];
         const progress = preparedSegments.length > 1 ? `正在析讀長憑據第 ${index + 1}／${preparedSegments.length} 段…` : "正在摘錄憑據…";
         setOcrProgress(progress);
-        segmentResults.push(await requestOcr(accessToken, segment.imageDataUrl, segment.mode, segment.position));
+        try {
+          segmentResults.push(await requestOcr(accessToken, segment.imageDataUrl, segment.mode, segment.position));
+        } catch (error) {
+          if (error instanceof OcrRequestError && preparedSegments.length > 1) {
+            const canKeepPartialResult = canKeepPartialReceiptResult(error.code);
+            if (canKeepPartialResult) {
+              unavailableSegments.push(index + 1);
+              continue;
+            }
+            throw new OcrRequestError(`長憑據第 ${index + 1}／${preparedSegments.length} 段：${error.message}`, error.code);
+          }
+          throw error;
+        }
+        if (index < preparedSegments.length - 1) await new Promise(resolve => window.setTimeout(resolve, 450));
       }
+      if (!segmentResults.length) throw new OcrRequestError(`長憑據第 ${unavailableSegments.join("、")}／${preparedSegments.length} 段皆暫時無法回應，請稍後再試或改用貼上單據文字。`, "GEMINI_UPSTREAM_UNAVAILABLE");
       const result = mergeOcrResults(segmentResults);
-      setInvoice({
-        seller_name: result.seller_name,
-        invoice_number: result.invoice_number,
-        invoice_date: result.invoice_date || new Date().toISOString().slice(0, 10),
-        random_code: result.random_code,
-        total_amount: result.total_amount ? String(result.total_amount) : "",
-        barcode_text: "",
-        confidence: result.confidence,
-      });
-      setItems(result.items.length ? result.items.map(item => ({
-        key: crypto.randomUUID(), title: item.title, quantity: String(item.quantity || 1), unit_price: item.unit_price ? String(item.unit_price) : "", amount: item.amount ? String(item.amount) : "", major: item.major ?? "", tags: (item.tags ?? []).join(" "), handled_by: userId,
-      })) : [emptyItem(userId)]);
+      applyOcrResult(result);
       const segmentDescription = preparedSegments.length > 1 ? `已逐段合併 ${preparedSegments.length} 段憑據內容，` : "";
-      toast.success("已預填逐項歸類。", { description: `${segmentDescription}已帶入 ${result.items.length} 項名目、金額與大目建議；請校對後暫存至第二步。` });
+      if (unavailableSegments.length) {
+        toast.warning("已預填可辨讀的憑據片段。", { description: `長憑據第 ${unavailableSegments.join("、")}／${preparedSegments.length} 段暫時無法回應；其餘內容已帶入 ${result.items.length} 項名目，請補寫缺漏或改用貼上單據文字。` });
+      } else {
+        toast.success("已預填逐項歸類。", { description: `${segmentDescription}已帶入 ${result.items.length} 項名目、金額與大目建議；請校對後暫存至第二步。` });
+      }
     } catch (error) {
       toast.error("觀圖析字未完成。", { description: `${displayOcrError(error)} 可切換到手動憑據，繼續建立品項。` });
     } finally {
       setOcrPending(false);
       setOcrProgress(null);
     }
+  };
+
+  const parsePastedReceipt = () => {
+    const result = parseReceiptText(receiptText);
+    if (!result.items.length && !result.seller_name && !result.total_amount) {
+      return toast.error("尚未辨讀出可帶入的內容。", { description: "請貼上包含商店、品項與金額的逐行單據文字；仍可直接在下方手寫憑據。" });
+    }
+    applyOcrResult(result);
+    toast.success("已由貼上文字預填憑據。", { description: `已帶入 ${result.items.length} 項名目${result.total_amount ? "與憑據總額" : ""}；請校對後暫存至第二步。` });
   };
 
   const startQrScanner = async () => {
@@ -315,6 +356,7 @@ export function InvoiceIntake({
       <h2 className="mt-2 font-vellum text-3xl font-black text-ink-700">憑據入冊</h2>
       <p className="mt-3 max-w-2xl text-sm leading-6 text-moss-700">觀圖析字會先摘錄品項，再預填逐項名目、金額、大目與可辨識的符契；只需校對有疑義的地方，暫存後即可在本頁第二步歸帳。</p>
       <div className="mt-6 grid gap-2 sm:grid-cols-3">{([ ["photo_ocr", Camera, "觀圖析字"], ["qr_barcode", QrCode, "鏡觀條印"], ["manual", Plus, "手動憑據"] ] as const).map(([value, Icon, label]) => <button key={value} type="button" onClick={() => { if (value !== "qr_barcode") stopQrScanner(); setSource(value); }} className={`flex items-center justify-center gap-2 rounded-xl border px-4 py-3 text-sm font-bold transition ${source === value ? "border-moss-700 bg-moss-700 text-vellum-50" : "border-moss-300 bg-vellum-50/75 text-moss-700 hover:bg-moss-100"}`}><Icon size={17} />{label}</button>)}</div>
+      {source === "manual" && <div className="mt-5 rounded-2xl border border-dashed border-moss-300 bg-vellum-50/65 p-5"><div className="flex flex-wrap items-start justify-between gap-3"><div><h3 className="font-bold text-moss-700">貼上單據文字</h3><p className="mt-1 max-w-2xl text-xs leading-5 text-moss-700">可從電子收據、商店明細或其他文字來源複製整段內容。析讀完全在此裝置完成，不會送往觀圖析字服務；系統會盡可能帶入眉批與逐項金額。</p></div><button type="button" onClick={parsePastedReceipt} className="inline-flex items-center gap-2 rounded-xl bg-ink-700 px-4 py-2.5 text-sm font-bold text-vellum-50"><ClipboardPaste size={17} />析讀貼上文字</button></div><label className="mt-4 block text-sm font-semibold text-ink-700"><span className="mb-1.5 block">單據全文</span><textarea value={receiptText} onChange={event => setReceiptText(event.target.value)} className={`${fieldClass} min-h-44 resize-y font-mono text-xs leading-6`} placeholder={"例如：\n全聯福利中心\n冷藏鮮乳 2 89 178\n青江菜 1 39 39\n合計 217"} /></label></div>}
       {source === "photo_ocr" && <div className="mt-5 rounded-2xl border border-dashed border-moss-300 bg-vellum-50/65 p-5"><input ref={cameraRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={event => void handlePhoto(event)} /><input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={event => void handlePhoto(event)} /><div className="grid gap-3 sm:grid-cols-2"><button type="button" disabled={ocrPending} onClick={() => cameraRef.current?.click()} className="flex items-center justify-center gap-2 rounded-xl bg-ink-700 px-4 py-3 font-bold text-vellum-50 disabled:opacity-60">{ocrPending ? <Loader2 className="animate-spin" size={18} /> : <Camera size={18} />}{ocrPending ? (ocrProgress ?? "正在摘錄憑據…") : "開啟相機拍攝"}</button><button type="button" disabled={ocrPending} onClick={() => fileRef.current?.click()} className="flex items-center justify-center gap-2 rounded-xl border border-moss-300 bg-moss-100/55 px-4 py-3 font-bold text-moss-700 disabled:opacity-60"><FilePenLine size={18} />選擇既有照片</button></div><p aria-live="polite" className="mt-3 text-center text-xs leading-5 text-moss-700">{ocrPending && ocrProgress ? ocrProgress : "在手機上，「開啟相機拍攝」會優先交由後鏡頭取景；桌面則自然改為選檔。長而密集的憑據會自動裁為重疊的三段，逐段析讀後合併去除重複品項；影像只供本次析字、不會保存。"}</p></div>}
       {source === "qr_barcode" && <div className="mt-5 space-y-4 rounded-2xl border border-dashed border-moss-300 bg-vellum-50/65 p-5"><div className="flex flex-wrap items-center justify-between gap-3"><div><h3 className="font-bold text-moss-700">鏡觀條印</h3><p className="mt-1 text-xs leading-5 text-moss-700">請允許相機權限，並讓直紋條契或方陣圖印保持在取景框內。觀得的文字會帶入下方欄位。</p></div>{scanningQr ? <button type="button" onClick={stopQrScanner} className="rounded-xl border border-ochre-300 bg-ochre-100/55 px-4 py-2.5 text-sm font-bold text-ochre-700">止住取景</button> : <button type="button" onClick={() => void startQrScanner()} className="inline-flex items-center gap-2 rounded-xl bg-ink-700 px-4 py-2.5 text-sm font-bold text-vellum-50"><Camera size={17} />開啟鏡觀</button>}</div><div className="overflow-hidden rounded-xl border border-moss-300 bg-ink-700"><video ref={qrVideoRef} muted playsInline className="aspect-video w-full object-cover" /></div><label className="block text-sm font-semibold text-ink-700"><span className="mb-1.5 block">條印文字</span><textarea value={invoice.barcode_text} onChange={event => setInvoice(current => ({ ...current, barcode_text: event.target.value }))} className={`${fieldClass} min-h-24 resize-y`} placeholder="也可手動貼上鏡觀所得的文字；尚未串接官方明細服務時，仍可在下方補寫品項。" /></label></div>}
     </article>

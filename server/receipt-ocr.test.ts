@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildReceiptSegmentPlan, mergeOcrResults, type OcrResult } from "../client/src/lib/receipt-ocr";
+import { buildReceiptSegmentPlan, canKeepPartialReceiptResult, mergeOcrResults, type OcrResult } from "../client/src/lib/receipt-ocr";
 
 function result(patch: Partial<OcrResult>): OcrResult {
   return {
@@ -15,6 +15,13 @@ function result(patch: Partial<OcrResult>): OcrResult {
 }
 
 describe("長憑據分段觀圖析字", () => {
+  it("僅對可恢復的上游服務中斷保留已成功的分段結果", () => {
+    expect(canKeepPartialReceiptResult("GEMINI_UPSTREAM_UNAVAILABLE")).toBe(true);
+    expect(canKeepPartialReceiptResult("GEMINI_GENERATION_CONNECTION")).toBe(true);
+    expect(canKeepPartialReceiptResult("GEMINI_GENERATION_TIMEOUT")).toBe(false);
+    expect(canKeepPartialReceiptResult("AUTH_EXPIRED")).toBe(false);
+  });
+
   it("僅對高而密集的憑據建立有重疊的頂、中、底三段，普通照片維持單次辨讀", () => {
     expect(buildReceiptSegmentPlan(1200, 900)).toEqual([{ mode: "full", position: "full", sourceY: 0, sourceHeight: 900 }]);
 

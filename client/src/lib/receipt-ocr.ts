@@ -34,6 +34,10 @@ const LONG_RECEIPT_MIN_RATIO = 1.3;
 const SEGMENT_SHARE = 0.43;
 const MAX_MERGED_ITEMS = 30;
 
+export function canKeepPartialReceiptResult(code: string | undefined) {
+  return code === "GEMINI_UPSTREAM_UNAVAILABLE" || code === "GEMINI_GENERATION_CONNECTION";
+}
+
 export function buildReceiptSegmentPlan(width: number, height: number): ReceiptSegmentPlan[] {
   if (width <= 0 || height <= 0 || height < LONG_RECEIPT_MIN_HEIGHT || height / width < LONG_RECEIPT_MIN_RATIO) {
     return [{ mode: "full", position: "full", sourceY: 0, sourceHeight: Math.max(1, height) }];

@@ -142,6 +142,26 @@ describe("原生觀圖析字 Vercel 函式", () => {
     expect(capture.result().body).toMatchObject({ items: [{ title: "鮮乳", unit_price: 89 }] });
   });
 
+  it("Gemini 暫時回傳 5xx 時在同一分段短暫等待後重試一次，不立刻放棄整張憑據", async () => {
+    vi.stubEnv("VITE_SUPABASE_URL", "https://example.supabase.co");
+    vi.stubEnv("VITE_SUPABASE_PUBLISHABLE_KEY", "publishable-test-key");
+    vi.stubEnv("GEMINI_API_KEY", "gemini-test-key");
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response("{}", { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ models: [{ name: "models/gemini-2.5-flash-lite", supportedGenerationMethods: ["generateContent"] }] }), { status: 200 }))
+      .mockResolvedValueOnce(new Response('{"error":{"message":"temporary upstream issue"}}', { status: 503 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify({ seller_name: "", invoice_number: "", invoice_date: "", random_code: "", total_amount: 89, confidence: 0.8, items: [{ title: "鮮乳", quantity: 1, amount: 89, major: "food" }] }) }] } }] }), { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    const capture = createResponse();
+
+    await handler({ method: "POST", body: { accessToken: "a".repeat(24), imageDataUrl: "data:image/jpeg;base64,aGVsbG8=", mode: "segment", segmentPosition: "middle" } }, capture.response);
+
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+    expect(String(fetchMock.mock.calls[2]?.[0])).toContain("gemini-2.5-flash-lite:generateContent");
+    expect(String(fetchMock.mock.calls[3]?.[0])).toContain("gemini-2.5-flash-lite:generateContent");
+    expect(capture.result().statusCode).toBe(200);
+  });
+
   it("模型列表無可用文字生成模型時，不猜測固定模型名稱並回傳可供手機端分類的模型錯誤代碼", async () => {
     vi.stubEnv("VITE_SUPABASE_URL", "https://example.supabase.co");
     vi.stubEnv("VITE_SUPABASE_PUBLISHABLE_KEY", "publishable-test-key");
