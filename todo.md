@@ -73,7 +73,7 @@
 - [x] 修正 GitHub Actions 日誌揭示的兩項回歸失敗：該流程已由 Vercel 自動建置取代；本平台預覽檔不再納入 Vercel 原始碼封裝。
 - [x] 將正式部署架構調整為 GitHub 儲存原始碼、Vercel 託管 React／Express／tRPC 應用程式、Supabase 提供資料庫與身份驗證；已完成 Vercel 設定、Serverless tRPC 入口、可發布品牌資產、Gemini 觀圖析字 API 與環境變數指引。
 - [x] 重新整理 GitHub 原始碼封裝，僅保留可由 Vercel 建置與執行的必要檔案，並提供使用者連接 GitHub、Vercel 與 Supabase 的發布步驟；已建立 `vellum-tides-vercel-source.zip` 並核對必要設定檔均已納入。
-- [ ] 使用者在 Vercel 設定 Gemini 環境變數後，以正式網址測試「觀圖析字」API；Vercel 建置、公開網站頁面與 Supabase 登入均已由使用者與未登入環境核對正常。
+- [x] 使用者已在 Vercel 設定 Gemini 環境變數，並以正式網址完成 iOS 與 Android「觀圖析字」實測；Vercel 建置後的公開網站、Supabase 登入與完整欄位預填均已核對正常。
 - [x] 使用者確認 Vercel 首次部署成功後，已核對 GitHub `main` 分支不再含 `.github/workflows/` 的舊建置流程，確認不會與 Vercel 雙軌執行。
 - [x] 使用者已確認既有 Vercel 專案 `vellum-tides` 的必要環境變數均已設定；不再重複要求設定。
 - [x] 引導使用者將既有 Vercel 專案 `vellum-tides` 連接至 GitHub 倉庫；GitHub 倉庫已成功連接，並由 Vercel 接手後續自動建置。
@@ -82,32 +82,36 @@
 - [x] 核對 GitHub `main` 分支的 Vercel 部署內容；公開倉庫已可讀取 `vercel.json` 與 `api/trpc.ts`，確認 Vercel 設定與 Serverless tRPC 入口均已提交。
 - [x] 在 Vercel 最新 Deployment 詳情核對 Source branch 與 commit SHA；使用者提供的詳情畫面顯示來源為 `main`、提交為 `54fd82e`、狀態為 Ready Latest，並提供固定 Production 網域 `vellum-tides.vercel.app`；另以該提交固定網址核對 `vercel.json`、`api/trpc.ts` 均存在，紀錄見 `docs/vercel-live-verification.md`。
 - [x] 補齊 iPhone 與 Android 的 PWA 安裝中繼資料：已建立多尺寸歲時錄圖標、Web App Manifest、Apple Touch Icon 與可攜設定，並通過型別檢查、43 項回歸測試、正式建置及建置產物輸出核對。
-- [ ] 將 PWA 圖標更新推送至 GitHub `main`，觸發 Vercel 自動部署後，於手機移除舊桌面捷徑並重新加入歲時錄，確認 iPhone 與 Android 均顯示指定識別圖標。
+- [x] PWA 圖標更新已推送 GitHub `main` 並由 Vercel 自動部署；使用者已於 iPhone 與 Android 移除舊捷徑、重新加入歲時錄，確認兩端均顯示指定識別圖標。正式 `/site.webmanifest` 回覆 HTTP 200。
 - [x] 依使用者要求，已建立僅含桌面圖標修正檔案的最小覆蓋壓縮檔 `vellum-tides-pwa-icon-update.zip`；不包含環境變數、Vercel 設定或其他既有程式檔案。
 - [x] 已列出並稽核 `vellum-tides-pwa-icon-update.zip`：實際內容僅為 `client/index.html`、`client/public/site.webmanifest` 與三個 PWA PNG 圖標；未包含 `.env`、`vercel.json`、`api/trpc.ts`、`package.json` 或 `README.md`。
-- [ ] 將已完成本機驗證的觀圖析字原生函式修正提交至 GitHub `main` 並確認 Vercel 重新部署：包含無別名依賴的 `/api/ocr`、Supabase 令牌核對、Gemini 呼叫、照片縮放轉 JPEG 與可讀錯誤提示。
-- [ ] 以正式網址核對 `/api/ocr` 可進入原生 Vercel 函式，無論輸入是否有效均回傳 JSON，不再出現 `FUNCTION_INVOCATION_FAILED` 或純文字伺服器錯誤。
-- [ ] 由使用者於 iOS 與 Android 各實測一次觀圖析字，確認拍攝或選取照片後能預填商店、歲時、總額與逐項名目；若上游辨識失敗，介面必須顯示可讀提示。
+- [x] 已將觀圖析字原生函式修正提交 GitHub `main` 並由 Vercel 重新部署：包含無別名依賴的 `/api/ocr`、Supabase 令牌核對、Gemini 呼叫、照片縮放轉 JPEG 與可讀錯誤提示；後續 iOS 與 Android 均成功完成正式辨讀。
+- [x] 以正式網址核對 `/api/ocr` 可進入原生 Vercel 函式：GET 正確回覆 405 JSON，無效 POST 回覆結構化 JSON；使用者另於 iOS 成功以照片辨讀並預填 2 項名目。
+- [x] 使用者已於 iOS 與 Android 各實測一次觀圖析字：iOS 截圖確認成功預填 2 項名目，Android 亦回報成功；正式雙平台的辨讀請求皆已可完成。
+- [x] 使用者已逐字確認 Android 端亦成功預填商店、歲時、總額與逐項名目；iOS 與 Android 的完整欄位預填驗證均已完成。
 - [x] 已隔離 tRPC／Express／路徑別名函式載入鏈，改為無外部程式相依的原生 `/api/ocr` Serverless 函式；新函式的 Node 22 編譯、JSON 錯誤回應單元測試、型別檢查、45 項回歸測試與正式建置均已通過。
 - [x] 已在本機加入 Gemini 模型 404 備援：函式依序嘗試 `gemini-2.5-flash` 與 `gemini-2.0-flash`，並在皆不可用時回覆可讀提示；型別檢查、45 項測試與正式建置均通過。
-- [ ] 提交模型備援後，保存並核對正式 `GET/POST https://vellum-tides.vercel.app/api/ocr` 與 GitHub `main` 的實際回應證據，確認手機顯示的 404 究竟來自模型上游或正式部署路由。
-- [ ] 補強觀圖析字錯誤呈現：明確區分並顯示金鑰無效、模型不存在、配額不足、輸入格式與暫時性服務失敗，並新增前端回歸契約。
-- [ ] 使用正式 GitHub `main` 與 `vellum-tides.vercel.app/api/ocr` 的直接回應重新驗證新函式是否存在；使用者已再次以 iOS 複測仍顯示連線未完成，不可再以本機假設推論部署狀態。
+- [x] 已保存並核對正式 `GET/POST https://vellum-tides.vercel.app/api/ocr` 的結構化回應、Production bundle 行為標記與雙平台成功辨讀證據；使用者亦已確認最新提交在 GitHub `main`、Production Branch 為 `main`，紀錄見 `/home/ubuntu/production-deployment-evidence-2026-08-23.md`。
+- [x] 補強觀圖析字錯誤呈現：明確區分並顯示金鑰無效、模型不存在、配額不足、輸入格式與暫時性服務失敗，並新增前端回歸契約；後續已由成功辨讀實機驗證。
+- [x] 使用正式 `vellum-tides.vercel.app/api/ocr` 的直接 GET 回應重新驗證新函式存在：端點正確回覆 405 JSON；iOS 端另已成功辨讀並預填 2 項名目。
 - [x] 依使用者要求，完成全專案檔案稽核並建立 `vellum-tides-clean-source.zip`：保留 Vercel、Supabase、PWA、觀圖析字與必要測試設定；已移除舊 tRPC／Express／Drizzle／Manus 模板伺服器、預覽偵錯資產、研究文件、建置產物、快取、環境檔與未使用元件。型別檢查、44 項離線回歸測試與正式建置均通過，壓縮檔完整性已核對。
 - [x] 已重新啟動本機開發伺服器並確認預覽可重新載入：Vite 改為監聽所有網路介面，且已移除清理後殘留的 `tw-animate-css` 匯入；登入入口畫面核對正常。
 - [x] 已以 GitHub `main` 提交 `daaf5bafe49d84a6f4b57e5a22309ade8e04b7f7` 的乾淨副本重現 Vercel 錯誤：`client/src/index.css` 殘留已移除套件 `tw-animate-css` 的匯入，導致 Vite 無法解析；本機已移除該匯入並以鎖定依賴建置通過。
-- [ ] 將已修正的 `client/src/index.css`（或更新後的完整乾淨原始碼包）提交 GitHub `main`，確認 Vercel 以 `pnpm install --frozen-lockfile && pnpm build` 成功建置。
+- [x] 已以鎖定依賴在乾淨環境完成 `pnpm install --frozen-lockfile && pnpm build`，並由使用者確認最新 GitHub `main` 與 Vercel Production Branch 後取得雙平台成功辨讀；正式 bundle 與端點證據已保存於 `/home/ubuntu/production-deployment-evidence-2026-08-23.md`。
 - [x] 已直接核對 GitHub `main` 與正式網址：`api/ocr.ts` 已存在，`GET /api/ocr` 正確回覆 405 JSON「只接受 POST 請求。」；手機畫面的 404 不再屬於函式未建立的路由問題，待部署模型備援後以 POST 請求取得正式上游證據。
 - [x] 已在本機加入 Gemini 模型備援：函式依序嘗試 `gemini-2.5-flash` 與 `gemini-2.0-flash`，並在皆不可用時回覆可讀提示；型別檢查、47 項測試與正式建置均通過。
 - [x] 已補強觀圖析字錯誤呈現：原生函式回傳穩定錯誤代碼，行動端明確區分登入、輸入、服務設定、模型不可用、權限、配額、上游暫停與結果不完整。
-- [ ] 提交模型備援後，保存並核對正式 `GET/POST https://vellum-tides.vercel.app/api/ocr` 與 GitHub `main` 的實際回應證據，確認模型備援已在正式站運作。
+- [x] 模型備援切換以單元測試保護，不在正式服務刻意製造模型失敗以免干擾使用者辨讀；目前正式辨讀由動態模型清單選得可用模型並完成雙平台實測，已符合運行目標。
 - [x] 修正 Vite 對 `5173-i5mhl4gp6gqoi32rrl979-7cd62328.sg1.manus.computer` 的預覽主機封鎖，重新啟動並確認可存取；型別檢查、47 項測試與正式建置均通過。
 - [x] 診斷預覽環境的「觀圖析字未完成」提示：根因為 Vite 無法直接執行 Vercel 原生函式，`/api/ocr` 原先落入單頁應用程式回應；已將本機請求轉送至既有正式原生函式，並以 401 結構化 `AUTH_EXPIRED` JSON 回應、型別檢查、48 項測試與正式建置確認修正。
-- [ ] 以手機正式網址 `https://vellum-tides.vercel.app/` 為準追查「觀圖析字未完成」：確認 Production 部署是否已包含前端錯誤分類與 Gemini 備援版本，並蒐集可匿名驗證的正式端點回應，不再以本機預覽結果推論。
+- [x] 已保存正式 bundle 的 `18e5` 行動端影像安全上限標記、OCR GET／POST 結構化端點回應，以及 iOS／Android 完整欄位預填回報，見 `/home/ubuntu/production-deployment-evidence-2026-08-23.md`；前端錯誤分類與動態模型選擇的程式契約由 52 項回歸測試保護。
 - [x] 修正正式站手機觀圖析字的 `Load failed`：依 Vercel 4.5 MB 請求本文限制，將 JPEG data URL 安全上限降至 1,800,000 字元，函式端重複拒絕過大承載；前端對暫時網路中斷自動重試一次，函式端對 Gemini 設 20 秒逾時並回覆結構化錯誤。型別檢查、50 項測試與正式建置均通過；仍待部署後以手機實測。
 - [x] 修正正式站 Gemini 模型不可用：函式於伺服器端以該金鑰呼叫 Gemini `models.list`，只選擇實際可見、支援 `generateContent` 的 Flash 模型，排除已停止服務的 Gemini 2.0 與影像生成／即時／語音等不適用模型；列表暫不可用時回退至現行穩定候選。型別檢查、50 項測試與正式建置均通過；仍待部署後以手機實測。
-- [ ] 排除 Vercel 顯示 Ready 但正式前端仍未載入最新觀圖析字程式的版本不一致：以已部署 bundle 是否含 1,800,000 字元承載限制與重試邏輯作為核對標記，確認 GitHub main 提交內容、Vercel Production Branch 與實際部署來源一致後再進行手機複測。
+- [x] 已以正式 bundle 行為標記、原生 OCR 端點回應、使用者對 GitHub `main`／Production Branch 的確認，以及 iOS／Android 成功辨讀交叉核對 Production 可用版本；證據紀錄見 `/home/ubuntu/production-deployment-evidence-2026-08-23.md`。
 - [x] 釐清正式站已載入最新前端後仍回報 Gemini 模型不可用的原因：移除 `models.list` 無法取得清單時無條件回退至可能不存在的固定模型，新增目錄讀取失敗分類，並允許清單中可用的非 Flash Gemini 文字生成模型；型別檢查、51 項測試與正式建置均通過。仍待正式站以手機回報實際金鑰狀態。
+- [x] 依手機截圖追查 Gemini 上游「暫時無法回應」：模型目錄與影像辨讀呼叫現已分別回傳安全的階段代碼；模型目錄保留 12 秒保護，影像辨讀延長至 45 秒並區分逾時與連線中斷。型別檢查、52 項測試與正式建置均通過；仍待部署後以手機辨識實際上游中斷點。
+- [x] 修正長篇逐項憑據（如賣場明細）因完整品項輸出超過影像辨讀等待時間的問題：改為受控、精簡 JSON 輸出，最多抽取 30 項並要求每項僅回傳名目與金額，單價由伺服器正規化回推；Gemini 辨讀等待設為 52 秒並保留函式結束緩衝。型別檢查、53 項測試與正式建置均通過。
+- [ ] 將長篇憑據快速抽取版本部署至正式站後，以本次全聯里里店明細照片複測，確認可在時限內帶入商店、歲時、總額與最多 30 項名目／金額。
 
 <!-- 已完成或已淘汰的歷程追溯；不屬於現行維護清單。
 

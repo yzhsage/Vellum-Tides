@@ -11,8 +11,12 @@ type OcrErrorCode =
   | "GEMINI_CONFIG"
   | "GEMINI_MODEL_UNAVAILABLE"
   | "GEMINI_MODEL_CATALOG_UNAVAILABLE"
+  | "GEMINI_CATALOG_TIMEOUT"
+  | "GEMINI_CATALOG_CONNECTION"
   | "GEMINI_AUTH"
   | "GEMINI_QUOTA"
+  | "GEMINI_GENERATION_TIMEOUT"
+  | "GEMINI_GENERATION_CONNECTION"
   | "GEMINI_UPSTREAM_UNAVAILABLE"
   | "GEMINI_REQUEST_REJECTED"
   | "OCR_RESULT_INVALID"
@@ -23,7 +27,16 @@ const majors = new Set(["food", "home", "transport", "culture", "misc", "salary"
 const imageDataUrlPattern = /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/]+={0,2})$/;
 const geminiModelPriority = ["gemini-2.5-flash-lite", "gemini-2.5-flash", "gemini-2.5-pro", "gemini-3.7-flash", "gemini-3.6-flash", "gemini-3.5-flash", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite"] as const;
 const MAX_SAFE_IMAGE_DATA_URL_LENGTH = 1_800_000;
-const GEMINI_REQUEST_TIMEOUT_MS = 20_000;
+const MAX_OCR_ITEMS = 30;
+const GEMINI_CATALOG_TIMEOUT_MS = 12_000;
+const GEMINI_GENERATION_TIMEOUT_MS = 52_000;
+
+class GeminiTransportError extends Error {
+  constructor(readonly reason: "timeout" | "connection") {
+    super(reason === "timeout" ? "Gemini request timed out" : "Gemini connection failed");
+    this.name = "GeminiTransportError";
+  }
+}
 
 function asRecord(value: unknown): Record<string, unknown> | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
@@ -61,13 +74,14 @@ function validateResult(value: unknown) {
       .filter((item): item is Record<string, unknown> => Boolean(item))
       .map(item => ({
         title: typeof item.title === "string" ? item.title.trim() : typeof item.name === "string" ? item.name.trim() : "",
-        quantity: Number(item.quantity) || 1,
-        unit_price: Math.round(Number(item.unit_price) || 0),
+        quantity: Math.max(1, Number(item.quantity) || 1),
         amount: Math.max(0, Math.round(Number(item.amount) || 0)),
+        unit_price: Math.max(0, Math.round(Number(item.unit_price) || (Number(item.amount) || 0) / Math.max(1, Number(item.quantity) || 1))),
         major: typeof item.major === "string" && majors.has(item.major) ? item.major : null,
         tags: cleanTags(item.tags),
       }))
-      .filter(item => item.title || item.amount > 0),
+      .filter(item => item.title || item.amount > 0)
+      .slice(0, MAX_OCR_ITEMS),
   };
 }
 
@@ -98,18 +112,22 @@ function geminiFailure(res: ResponseLike, status: number) {
   return sendError(res, 502, "GEMINI_REQUEST_REJECTED", `觀圖析字服務拒絕此次請求（${status}），請換一張清晰且完整的憑據照片再試。`);
 }
 
-function geminiCatalogFailure(res: ResponseLike, status: number) {
+function geminiCatalogFailure(res: ResponseLike, status: number, reason?: "timeout" | "connection") {
+  if (reason === "timeout") return sendError(res, 502, "GEMINI_CATALOG_TIMEOUT", "觀圖析字在讀取可用模型清單時逾時。請稍後再試；照片尚未送入辨讀。");
+  if (reason === "connection") return sendError(res, 502, "GEMINI_CATALOG_CONNECTION", "觀圖析字在讀取可用模型清單時無法連線。請稍後再試；照片尚未送入辨讀。");
   if (status === 401 || status === 403) return sendError(res, 502, "GEMINI_AUTH", "觀圖析字金鑰無法讀取模型清單，請檢查 Vercel 的 GEMINI_API_KEY 權限。");
   if (status === 429) return sendError(res, 502, "GEMINI_QUOTA", "觀圖析字服務目前額度已滿，請稍後再試或改用手動憑據。");
   if (status >= 500 || status === 0) return sendError(res, 502, "GEMINI_UPSTREAM_UNAVAILABLE", "觀圖析字服務暫時無法讀取模型清單，請稍後再試或改用手動憑據。");
   return sendError(res, 502, "GEMINI_MODEL_CATALOG_UNAVAILABLE", `觀圖析字服務無法讀取可用模型清單（${status}）。請確認 GEMINI_API_KEY 所屬專案已啟用 Generative Language API，且該金鑰允許使用 Gemini API。`);
 }
 
-async function fetchGemini(input: string, init: RequestInit) {
+async function fetchGemini(input: string, init: RequestInit, timeoutMs: number) {
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), GEMINI_REQUEST_TIMEOUT_MS);
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
   try {
     return await fetch(input, { ...init, signal: controller.signal });
+  } catch {
+    throw new GeminiTransportError(controller.signal.aborted ? "timeout" : "connection");
   } finally {
     clearTimeout(timeout);
   }
@@ -130,12 +148,12 @@ function availableGeminiModels(value: unknown) {
 
 async function resolveGeminiModels(geminiKey: string) {
   try {
-    const response = await fetchGemini(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(geminiKey)}`, { method: "GET" });
+    const response = await fetchGemini(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(geminiKey)}`, { method: "GET" }, GEMINI_CATALOG_TIMEOUT_MS);
     if (!response.ok) return { models: [] as string[], status: response.status };
     const discovered = availableGeminiModels(JSON.parse(await response.text()));
     return { models: discovered, status: 200 };
-  } catch {
-    return { models: [] as string[], status: 0 };
+  } catch (error) {
+    return { models: [] as string[], status: 0, reason: error instanceof GeminiTransportError ? error.reason : "connection" as const };
   }
 }
 
@@ -164,13 +182,13 @@ export default async function handler(req: RequestLike, res: ResponseLike) {
 
     const requestBody = JSON.stringify({
       contents: [{ parts: [
-        { text: "請辨讀這張台灣消費憑據，只回覆 JSON，不要 markdown。欄位：seller_name、invoice_number、invoice_date（YYYY-MM-DD）、random_code、total_amount、confidence（0 到 1）、items。items 每項包含 title、quantity、unit_price、amount、major（僅 food、home、transport、culture、misc、salary、gain、windfall 之一或 null）、tags（字串陣列）。看不清的欄位使用空字串、0 或 null。" },
+        { text: `請辨讀這張台灣消費憑據，只回覆精簡 JSON，不要 markdown 或說明。欄位：seller_name、invoice_number、invoice_date（YYYY-MM-DD）、random_code、total_amount、confidence（0 到 1）、items。這可能是很長的賣場明細；先完整辨讀商店、日期、發票資訊與總額，再逐行擷取品項。items 至多 ${MAX_OCR_ITEMS} 項，每項只含 title、quantity、amount、major（僅 food、home、transport、culture、misc、salary、gain、windfall 之一或 null）。不要輸出 unit_price、tags、原始文字、解釋或計算過程；看不清的欄位使用空字串、0 或 null。` },
         { inline_data: { mime_type: imageMatch[1], data: imageMatch[2] } },
       ] }],
-      generationConfig: { responseMimeType: "application/json", temperature: 0.1 },
+      generationConfig: { responseMimeType: "application/json", temperature: 0.1, maxOutputTokens: 2048 },
     });
     const geminiResolution = await resolveGeminiModels(geminiKey);
-    if (geminiResolution.status !== 200) return geminiCatalogFailure(res, geminiResolution.status);
+    if (geminiResolution.status !== 200) return geminiCatalogFailure(res, geminiResolution.status, geminiResolution.reason);
     if (!geminiResolution.models.length) return sendError(res, 502, "GEMINI_MODEL_UNAVAILABLE", "此辨讀金鑰未列出支援 generateContent 的可用 Gemini 模型。請確認金鑰所屬專案已取得 Gemini 模型使用權限。");
     const geminiModels = geminiResolution.models;
 
@@ -184,9 +202,10 @@ export default async function handler(req: RequestLike, res: ResponseLike) {
           method: "POST",
           headers: { "content-type": "application/json" },
           body: requestBody,
-        });
-      } catch {
-        return sendError(res, 502, "GEMINI_UPSTREAM_UNAVAILABLE", "觀圖析字服務暫時無法回應，請稍後再試或改用手動憑據。");
+        }, GEMINI_GENERATION_TIMEOUT_MS);
+      } catch (error) {
+        if (error instanceof GeminiTransportError && error.reason === "timeout") return sendError(res, 502, "GEMINI_GENERATION_TIMEOUT", "觀圖析字在影像辨讀階段逾時。已保留較長等待時間；請稍後再試，或改用更近、更清晰的憑據照片。");
+        return sendError(res, 502, "GEMINI_GENERATION_CONNECTION", "觀圖析字已開始影像辨讀，但無法連線至辨讀服務。請稍後再試或改用手動憑據。");
       }
       responseStatus = response.status;
       responseText = await response.text();

@@ -66,7 +66,10 @@ describe("Supabase 公開連線設定", () => {
     expect(intakeSource).toContain("MAX_OCR_DATA_URL_LENGTH = 1_800_000");
     expect(intakeSource).toContain("OCR_NETWORK_UNAVAILABLE");
     expect(nativeOcr).toContain("MAX_SAFE_IMAGE_DATA_URL_LENGTH = 1_800_000");
-    expect(nativeOcr).toContain("GEMINI_REQUEST_TIMEOUT_MS = 20_000");
+    expect(nativeOcr).toContain("GEMINI_CATALOG_TIMEOUT_MS = 12_000");
+    expect(nativeOcr).toContain("GEMINI_GENERATION_TIMEOUT_MS = 52_000");
+    expect(nativeOcr).toContain("GEMINI_CATALOG_CONNECTION");
+    expect(nativeOcr).toContain("GEMINI_GENERATION_CONNECTION");
     expect(nativeOcr).toContain("maxDuration: 60");
     expect(intakeSource).toContain('accept="image/*"');
     expect(documentSource).toContain('href="/vellum-tides-icon.svg"');
@@ -297,7 +300,7 @@ describe("Supabase 公開連線設定", () => {
       "tags: (item.tags ?? []).join(\" \")",
       "已預填逐項歸類。",
     ]) expect(intakeSource).toContain(token);
-    for (const token of ["const majors", "majors.has(item.major)", "cleanTags", "inline_data", "只回覆 JSON"]) expect(ocrSource).toContain(token);
+    for (const token of ["const majors", "majors.has(item.major)", "cleanTags", "inline_data", "只回覆精簡 JSON", "maxOutputTokens: 2048"]) expect(ocrSource).toContain(token);
     for (const token of ["line.major in MAJOR_META", "major: rawMajor", "tags: normaliseTags(Array.isArray(line.tags)"]) expect(ledgerSource).toContain(token);
   });
 

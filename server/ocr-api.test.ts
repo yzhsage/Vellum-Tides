@@ -93,6 +93,35 @@ describe("原生觀圖析字 Vercel 函式", () => {
     expect(capture.result().statusCode).toBe(200);
   });
 
+  it("長篇賣場憑據採精簡且受控的逐項輸出，並由金額與數量回推單價", async () => {
+    vi.stubEnv("VITE_SUPABASE_URL", "https://example.supabase.co");
+    vi.stubEnv("VITE_SUPABASE_PUBLISHABLE_KEY", "publishable-test-key");
+    vi.stubEnv("GEMINI_API_KEY", "gemini-test-key");
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response("{}", { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ models: [{ name: "models/gemini-2.5-flash-lite", supportedGenerationMethods: ["generateContent"] }] }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({
+        candidates: [{ content: { parts: [{ text: JSON.stringify({
+          seller_name: "全聯實業股份有限公司",
+          invoice_number: "",
+          invoice_date: "2026-08-24",
+          random_code: "",
+          total_amount: 4492,
+          confidence: 0.91,
+          items: [{ title: "雙味會奶茶", quantity: 4, amount: 356, major: "food" }],
+        }) }] } }],
+      }), { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    const capture = createResponse();
+
+    await handler({ method: "POST", body: { accessToken: "a".repeat(24), imageDataUrl: "data:image/jpeg;base64,aGVsbG8=" } }, capture.response);
+
+    const requestPayload = JSON.parse(String(fetchMock.mock.calls[2]?.[1]?.body));
+    expect(requestPayload.generationConfig).toMatchObject({ responseMimeType: "application/json", maxOutputTokens: 2048 });
+    expect(requestPayload.contents[0].parts[0].text).toContain("items 至多 30 項");
+    expect(capture.result().body).toMatchObject({ items: [{ title: "雙味會奶茶", quantity: 4, amount: 356, unit_price: 89, major: "food" }] });
+  });
+
   it("模型列表無可用文字生成模型時，不猜測固定模型名稱並回傳可供手機端分類的模型錯誤代碼", async () => {
     vi.stubEnv("VITE_SUPABASE_URL", "https://example.supabase.co");
     vi.stubEnv("VITE_SUPABASE_PUBLISHABLE_KEY", "publishable-test-key");
@@ -141,7 +170,7 @@ describe("原生觀圖析字 Vercel 函式", () => {
     expect(capture.result().body).toMatchObject({ code: "GEMINI_QUOTA" });
   });
 
-  it("Gemini 連線在函式內逾時或中斷時回傳結構化上游錯誤，而不讓用戶端只得到 Load failed", async () => {
+  it("Gemini 影像辨讀連線中斷時明確標示為影像辨讀階段，而不讓用戶端只得到 Load failed", async () => {
     vi.stubEnv("VITE_SUPABASE_URL", "https://example.supabase.co");
     vi.stubEnv("VITE_SUPABASE_PUBLISHABLE_KEY", "publishable-test-key");
     vi.stubEnv("GEMINI_API_KEY", "gemini-test-key");
@@ -154,6 +183,21 @@ describe("原生觀圖析字 Vercel 函式", () => {
     await handler({ method: "POST", body: { accessToken: "a".repeat(24), imageDataUrl: "data:image/jpeg;base64,aGVsbG8=" } }, capture.response);
 
     expect(capture.result().statusCode).toBe(502);
-    expect(capture.result().body).toMatchObject({ code: "GEMINI_UPSTREAM_UNAVAILABLE" });
+    expect(capture.result().body).toMatchObject({ code: "GEMINI_GENERATION_CONNECTION" });
+  });
+
+  it("Gemini 模型目錄連線中斷時明確標示照片尚未送入辨讀", async () => {
+    vi.stubEnv("VITE_SUPABASE_URL", "https://example.supabase.co");
+    vi.stubEnv("VITE_SUPABASE_PUBLISHABLE_KEY", "publishable-test-key");
+    vi.stubEnv("GEMINI_API_KEY", "gemini-test-key");
+    vi.stubGlobal("fetch", vi.fn()
+      .mockResolvedValueOnce(new Response("{}", { status: 200 }))
+      .mockRejectedValueOnce(new TypeError("catalog connection reset")));
+    const capture = createResponse();
+
+    await handler({ method: "POST", body: { accessToken: "a".repeat(24), imageDataUrl: "data:image/jpeg;base64,aGVsbG8=" } }, capture.response);
+
+    expect(capture.result().statusCode).toBe(502);
+    expect(capture.result().body).toMatchObject({ code: "GEMINI_CATALOG_CONNECTION", message: expect.stringContaining("照片尚未送入辨讀") });
   });
 });
