@@ -7,6 +7,7 @@ import { toast } from "sonner";
 type Member = { user_id: string; display_name: string; role: "keeper" | "companion" };
 type BrowserFilters = { from: string; to: string; direction: "all" | LedgerDirection; major: "all" | LedgerMajor; tag: string; handler: string };
 type BrowserSummary = { total_count: number; outflow_total: number; inflow_total: number };
+type BrowserMonthSummary = BrowserSummary & { month: string };
 type LedgerDayGroup = { date: string; entries: LedgerEntry[]; inflow: number; outflow: number };
 type LedgerMonthGroup = { month: string; days: LedgerDayGroup[]; count: number; inflow: number; outflow: number };
 
@@ -23,6 +24,13 @@ function normaliseRow(row: Record<string, unknown>): LedgerEntry {
   return { ...row, amount: Number(row.amount), tags: Array.isArray(row.tags) ? row.tags : [] } as LedgerEntry;
 }
 
+function monthBounds(month: string) {
+  const year = Number(month.slice(0, 4));
+  const monthNumber = Number(month.slice(5, 7));
+  const lastDay = new Date(year, monthNumber, 0).getDate();
+  return { from: `${month}-01`, to: `${month}-${String(lastDay).padStart(2, "0")}` };
+}
+
 function LedgerLeaf({ entry, members, onEdit, onRemove, fmt }: { entry: LedgerEntry; members: Member[]; onEdit: (entry: LedgerEntry) => void; onRemove: (entry: LedgerEntry) => Promise<void>; fmt: (value: number) => string }) {
   const [removing, setRemoving] = useState(false);
   const remove = async () => {
@@ -35,7 +43,7 @@ function LedgerLeaf({ entry, members, onEdit, onRemove, fmt }: { entry: LedgerEn
   return <article className="flex items-start gap-3 px-4 py-3 first:pt-0 last:pb-0"><div className={`mt-0.5 grid h-10 w-10 shrink-0 place-items-center rounded-xl ${entry.direction === "outflow" ? "bg-ochre-100 text-ochre-700" : "bg-moss-100 text-moss-700"}`}>{entry.direction === "outflow" ? <ArrowDownLeft size={19} /> : <ArrowUpRight size={19} />}</div><div className="min-w-0 flex-1"><h3 title={entry.title} aria-label={`名目：${entry.title}`} className="truncate font-vellum text-lg font-black leading-tight text-ink-700">{entry.title}</h3><div className="mt-1.5 flex min-w-0 flex-wrap items-center gap-1.5"><span className="shrink-0 rounded-full bg-vellum-200 px-2 py-0.5 text-xs font-bold text-ink-500">{MAJOR_META[entry.major].label}</span>{entry.tags.slice(0, 2).map(tag => <span key={tag} title={tag} className="max-w-24 shrink-0 truncate rounded-full bg-moss-100 px-2 py-0.5 text-xs font-semibold text-moss-700">{tag}</span>)}{entry.tags.length > 2 && <span className="shrink-0 text-xs font-semibold text-ink-500">+{entry.tags.length - 2}</span>}<span title={`掌簿：${handler}`} className="shrink-0 rounded-full bg-ink-700/8 px-2 py-0.5 text-xs font-semibold text-ink-500">掌簿：{handler}</span></div>{entry.note && <p title={entry.note} className="mt-2 break-words rounded-lg border border-vellum-200 bg-vellum-100 px-2.5 py-1.5 text-sm leading-5 text-ink-500"><span className="mr-1.5 text-xs font-bold text-ochre-700">附記</span>{entry.note}</p>}</div><div className="flex shrink-0 flex-col items-end text-right"><strong className={`whitespace-nowrap font-vellum text-xl leading-tight ${entry.direction === "outflow" ? "text-ochre-700" : "text-moss-700"}`}>{entry.direction === "outflow" ? "−" : "+"}{fmt(entry.amount)}</strong><div className="mt-2 flex justify-end gap-2 text-xs"><button type="button" onClick={() => onEdit(entry)} className="text-moss-700">覆寫</button><button type="button" disabled={removing} onClick={() => void remove()} className="text-ochre-700 disabled:opacity-50">{removing ? "收起中" : "收起"}</button></div></div></article>;
 }
 
-function groupLedgerEntries(entries: LedgerEntry[]): LedgerMonthGroup[] {
+function groupLedgerEntries(entries: LedgerEntry[], monthSummary: Map<string, BrowserMonthSummary>): LedgerMonthGroup[] {
   const months = new Map<string, Map<string, LedgerEntry[]>>();
   entries.forEach(entry => {
     const month = entry.occurred_on.slice(0, 7);
@@ -46,7 +54,8 @@ function groupLedgerEntries(entries: LedgerEntry[]): LedgerMonthGroup[] {
   return Array.from(months.entries()).map(([month, days]) => {
     const groupedDays = Array.from(days.entries()).map(([date, dayEntries]) => ({ date, entries: dayEntries, inflow: dayEntries.filter(entry => entry.direction === "inflow").reduce((sum, entry) => sum + entry.amount, 0), outflow: dayEntries.filter(entry => entry.direction === "outflow").reduce((sum, entry) => sum + entry.amount, 0) }));
     const allEntries = groupedDays.flatMap(day => day.entries);
-    return { month, days: groupedDays, count: allEntries.length, inflow: allEntries.filter(entry => entry.direction === "inflow").reduce((sum, entry) => sum + entry.amount, 0), outflow: allEntries.filter(entry => entry.direction === "outflow").reduce((sum, entry) => sum + entry.amount, 0) };
+    const complete = monthSummary.get(month);
+    return { month, days: groupedDays, count: complete?.total_count ?? allEntries.length, inflow: complete?.inflow_total ?? allEntries.filter(entry => entry.direction === "inflow").reduce((sum, entry) => sum + entry.amount, 0), outflow: complete?.outflow_total ?? allEntries.filter(entry => entry.direction === "outflow").reduce((sum, entry) => sum + entry.amount, 0) };
   });
 }
 
@@ -59,6 +68,7 @@ export function LedgerBrowser({ householdId, members, revision, onEdit, onRemove
   const [knownTags, setKnownTags] = useState<string[]>([]);
   const [entries, setEntries] = useState<LedgerEntry[]>([]);
   const [summary, setSummary] = useState<BrowserSummary | null>(null);
+  const [monthSummary, setMonthSummary] = useState<Map<string, BrowserMonthSummary>>(new Map());
   const [page, setPage] = useState(0);
   const [hasMore, setHasMore] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -76,21 +86,44 @@ export function LedgerBrowser({ householdId, members, revision, onEdit, onRemove
   }), [filters, householdId]);
 
   const loadPage = useCallback(async (nextPage: number, append: boolean) => {
-    if (!supabase || !householdId) return;
+    const client = supabase;
+    if (!client || !householdId) return;
     const nextRequest = ++requestId.current;
     append ? setLoadingMore(true) : setLoading(true);
     try {
-      const tasks: [PromiseLike<{ data: unknown; error: { message: string } | null }>, PromiseLike<{ data: unknown; error: { message: string } | null }>] = [
-        supabase.rpc("ledger_browse_page", { ...params, p_page: nextPage, p_page_size: PAGE_SIZE }),
-        supabase.rpc("ledger_browse_summary", params),
+      const tasks: [PromiseLike<{ data: unknown; error: { message: string } | null }>, PromiseLike<{ data: unknown; error: { message: string } | null }>, PromiseLike<{ data: unknown; error: { message: string } | null }>] = [
+        client.rpc("ledger_browse_page", { ...params, p_page: nextPage, p_page_size: PAGE_SIZE }),
+        client.rpc("ledger_browse_summary", params),
+        client.rpc("ledger_browse_month_summary", params),
       ];
-      const [pageResult, summaryResult] = await Promise.all(tasks);
+      const [pageResult, summaryResult, monthSummaryResult] = await Promise.all(tasks);
       if (nextRequest !== requestId.current) return;
       if (pageResult.error || summaryResult.error) throw new Error(pageResult.error?.message ?? summaryResult.error?.message ?? "無法翻閱帳頁。");
       const nextEntries = ((pageResult.data as Record<string, unknown>[] | null) ?? []).map(normaliseRow);
       const nextSummary = ((summaryResult.data as BrowserSummary[] | null) ?? [])[0] ?? { total_count: 0, outflow_total: 0, inflow_total: 0 };
       setEntries(current => append ? [...current, ...nextEntries.filter(entry => !current.some(existing => existing.id === entry.id))] : nextEntries);
       setSummary({ total_count: Number(nextSummary.total_count), outflow_total: Number(nextSummary.outflow_total), inflow_total: Number(nextSummary.inflow_total) });
+      if (!monthSummaryResult.error) {
+        const nextMonths = ((monthSummaryResult.data as BrowserMonthSummary[] | null) ?? []).reduce((result, item) => result.set(item.month, { month: item.month, total_count: Number(item.total_count), outflow_total: Number(item.outflow_total), inflow_total: Number(item.inflow_total) }), new Map<string, BrowserMonthSummary>());
+        setMonthSummary(nextMonths);
+      } else {
+        // 舊版資料庫尚未套用月份 RPC 時，沿用既有摘要函式逐月補算，避免回退為已載入批次的片段合計。
+        const months = Array.from(new Set(nextEntries.map(entry => entry.occurred_on.slice(0, 7))));
+        const fallbackResults = await Promise.all(months.map(async month => {
+          const bounds = monthBounds(month);
+          const from = params.p_from && params.p_from > bounds.from ? params.p_from : bounds.from;
+          const to = params.p_to && params.p_to < bounds.to ? params.p_to : bounds.to;
+          const result = await client.rpc("ledger_browse_summary", { ...params, p_from: from, p_to: to });
+          if (result.error) return null;
+          const item = ((result.data as BrowserSummary[] | null) ?? [])[0];
+          return item ? { month, total_count: Number(item.total_count), outflow_total: Number(item.outflow_total), inflow_total: Number(item.inflow_total) } : null;
+        }));
+        setMonthSummary(current => {
+          const next = new Map(current);
+          fallbackResults.forEach(item => { if (item) next.set(item.month, item); });
+          return next;
+        });
+      }
       setPage(nextPage);
       setHasMore((nextPage + 1) * PAGE_SIZE < Number(nextSummary.total_count));
     } catch (error) {
@@ -108,7 +141,7 @@ export function LedgerBrowser({ householdId, members, revision, onEdit, onRemove
     });
   }, [householdId]);
 
-  const ledgerVolumes = useMemo(() => groupLedgerEntries(entries), [entries]);
+  const ledgerVolumes = useMemo(() => groupLedgerEntries(entries, monthSummary), [entries, monthSummary]);
   const csv = () => {
     const header = ["歲時", "流向", "大目", "名目", "金額", "符契", "掌簿", "附記"];
     const rows = entries.map(entry => [entry.occurred_on, entry.direction === "outflow" ? "散逸" : "入納", MAJOR_META[entry.major].label, entry.title, entry.amount, entry.tags.join(" "), members.find(member => member.user_id === entry.handled_by)?.display_name ?? "", entry.note]);

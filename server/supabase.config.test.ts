@@ -188,12 +188,12 @@ describe("Supabase 公開連線設定", () => {
     ]);
 
     expect(pageSource).toContain("<LedgerBrowser householdId={householdId}");
-    for (const token of ["const PAGE_SIZE = 45", "groupLedgerEntries", "ledger_browse_page", "ledger_browse_summary", "月冊卷次", "volume.days.map(day", "localDate(day.date)", "<LedgerLeaf key={entry.id}", "續閱下一批"]) expect(browserSource).toContain(token);
+    for (const token of ["const PAGE_SIZE = 45", "groupLedgerEntries", "ledger_browse_page", "ledger_browse_summary", "ledger_browse_month_summary", "monthSummary", "monthBounds", "逐月補算", "月冊卷次", "volume.days.map(day", "localDate(day.date)", "<LedgerLeaf key={entry.id}", "續閱下一批"]) expect(browserSource).toContain(token);
     expect(browserSource).toContain("帳頁卷覽");
     expect(browserSource).not.toContain("LEDGER READING ROOM");
     expect(browserSource).not.toMatch(/#[0-9a-f]{3,8}/i);
     for (const tone of ["var(--ochre-500)", "var(--moss-500)", "var(--ink-500)", "var(--ochre-700)", "var(--moss-700)"]) expect(ledgerSource).toContain(tone);
-    for (const token of ["create or replace function public.ledger_browse_page", "create or replace function public.ledger_browse_summary", "safe_page_size", "limit safe_page_size"]) expect(sql).toContain(token);
+    for (const token of ["create or replace function public.ledger_browse_page", "create or replace function public.ledger_browse_summary", "create or replace function public.ledger_browse_month_summary", "grant execute on function public.ledger_browse_month_summary", "safe_page_size", "limit safe_page_size"]) expect(sql).toContain(token);
     expect(browserSource).not.toContain("visibleEntries.length ? visibleEntries.map(entry");
   });
 
@@ -208,6 +208,7 @@ describe("Supabase 公開連線設定", () => {
     expect(intakeSource).toContain('const metaFieldClass = "w-full sm:w-[15rem]"');
     expect(browserSource).toContain("max-w-[12.25rem]");
     for (const token of ["title={entry.title}", "aria-label={`名目：${entry.title}`}", "truncate font-vellum", "flex items-start gap-3", "flex shrink-0 flex-col items-end", "<label className=\"min-w-0 text-xs font-bold", "每批 {PAGE_SIZE} 頁，月份可收闔。", "本批 {volume.count} 頁"]) expect(browserSource).toContain(token);
+    for (const token of ["break-all font-vellum", "sm:text-xl"]) expect(pageSource).toContain(token);
     expect(intakeSource).toContain('className={`mt-1.5 ${fieldClass}`} type="date"');
     expect(pageSource).toContain('<input className={dateFieldClass} type="date"');
   });

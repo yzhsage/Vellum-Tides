@@ -37,6 +37,42 @@ begin
 end;
 $$;
 
+create or replace function public.ledger_browse_month_summary(
+  p_household_id uuid,
+  p_from date default null,
+  p_to date default null,
+  p_direction public.ledger_direction default null,
+  p_major public.ledger_major default null,
+  p_tag text default null,
+  p_handler uuid default null
+)
+returns table(month text, total_count bigint, outflow_total numeric, inflow_total numeric)
+language plpgsql security definer set search_path = public as $$
+begin
+  if auth.uid() is null or not public.is_household_member(p_household_id) then
+    raise exception '無帳本權限';
+  end if;
+
+  return query
+  select
+    to_char(le.occurred_on, 'YYYY-MM')::text,
+    count(*)::bigint,
+    coalesce(sum(le.amount) filter (where le.direction = 'outflow'), 0)::numeric,
+    coalesce(sum(le.amount) filter (where le.direction = 'inflow'), 0)::numeric
+  from public.ledger_entries le
+  where le.household_id = p_household_id
+    and le.deleted_at is null
+    and (p_from is null or le.occurred_on >= p_from)
+    and (p_to is null or le.occurred_on <= p_to)
+    and (p_direction is null or le.direction = p_direction)
+    and (p_major is null or le.major = p_major)
+    and (p_tag is null or lower(p_tag) = any(le.tags))
+    and (p_handler is null or le.handled_by = p_handler)
+  group by to_char(le.occurred_on, 'YYYY-MM')
+  order by to_char(le.occurred_on, 'YYYY-MM') desc;
+end;
+$$;
+
 create or replace function public.ledger_browse_page(
   p_household_id uuid,
   p_from date default null,
@@ -300,6 +336,7 @@ end;
 $$;
 
 grant execute on function public.ledger_browse_summary(uuid, date, date, public.ledger_direction, public.ledger_major, text, uuid) to authenticated;
+grant execute on function public.ledger_browse_month_summary(uuid, date, date, public.ledger_direction, public.ledger_major, text, uuid) to authenticated;
 grant execute on function public.ledger_browse_page(uuid, date, date, public.ledger_direction, public.ledger_major, text, uuid, integer, integer) to authenticated;
 grant execute on function public.ledger_tag_index(uuid) to authenticated;
 grant execute on function public.export_ledger_backup(uuid) to authenticated;
