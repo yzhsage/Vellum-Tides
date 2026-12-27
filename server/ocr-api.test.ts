@@ -59,7 +59,7 @@ describe("原生觀圖析字 Vercel 函式", () => {
     vi.stubEnv("VITE_SUPABASE_PUBLISHABLE_KEY", "publishable-test-key");
     vi.stubEnv("GEMINI_API_KEY", "gemini-test-key");
     const fetchMock = vi.fn()
-      .mockResolvedValueOnce(new Response("{}", { status: 200 }))
+      .mockResolvedValueOnce(new Response('{"id":"f4eadea9-c5d4-476a-9996-cc9591a6d43e"}', { status: 200 }))
       .mockResolvedValueOnce(new Response(JSON.stringify({ models: [
         { name: "models/gemini-2.5-flash", supportedGenerationMethods: ["generateContent"] },
         { name: "models/gemini-3.6-flash", supportedGenerationMethods: ["generateContent"] },
@@ -98,7 +98,7 @@ describe("原生觀圖析字 Vercel 函式", () => {
     vi.stubEnv("VITE_SUPABASE_PUBLISHABLE_KEY", "publishable-test-key");
     vi.stubEnv("GEMINI_API_KEY", "gemini-test-key");
     const fetchMock = vi.fn()
-      .mockResolvedValueOnce(new Response("{}", { status: 200 }))
+      .mockResolvedValueOnce(new Response('{"id":"f4eadea9-c5d4-476a-9996-cc9591a6d43e"}', { status: 200 }))
       .mockResolvedValueOnce(new Response(JSON.stringify({ models: [{ name: "models/gemini-2.5-flash-lite", supportedGenerationMethods: ["generateContent"] }] }), { status: 200 }))
       .mockResolvedValueOnce(new Response(JSON.stringify({
         candidates: [{ content: { parts: [{ text: JSON.stringify({
@@ -127,7 +127,7 @@ describe("原生觀圖析字 Vercel 函式", () => {
     vi.stubEnv("VITE_SUPABASE_PUBLISHABLE_KEY", "publishable-test-key");
     vi.stubEnv("GEMINI_API_KEY", "gemini-test-key");
     const fetchMock = vi.fn()
-      .mockResolvedValueOnce(new Response("{}", { status: 200 }))
+      .mockResolvedValueOnce(new Response('{"id":"f4eadea9-c5d4-476a-9996-cc9591a6d43e"}', { status: 200 }))
       .mockResolvedValueOnce(new Response(JSON.stringify({ models: [{ name: "models/gemini-2.5-flash-lite", supportedGenerationMethods: ["generateContent"] }] }), { status: 200 }))
       .mockResolvedValueOnce(new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify({ seller_name: "", invoice_number: "", invoice_date: "", random_code: "", total_amount: 0, confidence: 0.8, items: [{ title: "鮮乳", quantity: 1, amount: 89, major: "food" }] }) }] } }] }), { status: 200 }));
     vi.stubGlobal("fetch", fetchMock);
@@ -147,7 +147,7 @@ describe("原生觀圖析字 Vercel 函式", () => {
     vi.stubEnv("VITE_SUPABASE_PUBLISHABLE_KEY", "publishable-test-key");
     vi.stubEnv("GEMINI_API_KEY", "gemini-test-key");
     const fetchMock = vi.fn()
-      .mockResolvedValueOnce(new Response("{}", { status: 200 }))
+      .mockResolvedValueOnce(new Response('{"id":"f4eadea9-c5d4-476a-9996-cc9591a6d43e"}', { status: 200 }))
       .mockResolvedValueOnce(new Response(JSON.stringify({ models: [{ name: "models/gemini-2.5-flash-lite", supportedGenerationMethods: ["generateContent"] }] }), { status: 200 }))
       .mockResolvedValueOnce(new Response('{"error":{"message":"temporary upstream issue"}}', { status: 503 }))
       .mockResolvedValueOnce(new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify({ seller_name: "", invoice_number: "", invoice_date: "", random_code: "", total_amount: 89, confidence: 0.8, items: [{ title: "鮮乳", quantity: 1, amount: 89, major: "food" }] }) }] } }] }), { status: 200 }));
@@ -167,7 +167,7 @@ describe("原生觀圖析字 Vercel 函式", () => {
     vi.stubEnv("VITE_SUPABASE_PUBLISHABLE_KEY", "publishable-test-key");
     vi.stubEnv("GEMINI_API_KEY", "gemini-test-key");
     vi.stubGlobal("fetch", vi.fn()
-      .mockResolvedValueOnce(new Response("{}", { status: 200 }))
+      .mockResolvedValueOnce(new Response('{"id":"f4eadea9-c5d4-476a-9996-cc9591a6d43e"}', { status: 200 }))
       .mockResolvedValueOnce(new Response(JSON.stringify({ models: [{ name: "models/gemini-2.0-flash", supportedGenerationMethods: ["generateContent"] }] }), { status: 200 })));
     const capture = createResponse();
 
@@ -182,7 +182,7 @@ describe("原生觀圖析字 Vercel 函式", () => {
     vi.stubEnv("VITE_SUPABASE_PUBLISHABLE_KEY", "publishable-test-key");
     vi.stubEnv("GEMINI_API_KEY", "gemini-test-key");
     const fetchMock = vi.fn()
-      .mockResolvedValueOnce(new Response("{}", { status: 200 }))
+      .mockResolvedValueOnce(new Response('{"id":"f4eadea9-c5d4-476a-9996-cc9591a6d43e"}', { status: 200 }))
       .mockResolvedValueOnce(new Response('{"error":{"message":"API has not been used"}}', { status: 404 }));
     vi.stubGlobal("fetch", fetchMock);
     const capture = createResponse();
@@ -199,7 +199,7 @@ describe("原生觀圖析字 Vercel 函式", () => {
     vi.stubEnv("VITE_SUPABASE_PUBLISHABLE_KEY", "publishable-test-key");
     vi.stubEnv("GEMINI_API_KEY", "gemini-test-key");
     vi.stubGlobal("fetch", vi.fn()
-      .mockResolvedValueOnce(new Response("{}", { status: 200 }))
+      .mockResolvedValueOnce(new Response('{"id":"f4eadea9-c5d4-476a-9996-cc9591a6d43e"}', { status: 200 }))
       .mockResolvedValueOnce(new Response(JSON.stringify({ models: [{ name: "models/gemini-2.5-flash", supportedGenerationMethods: ["generateContent"] }] }), { status: 200 }))
       .mockResolvedValueOnce(new Response('{"error":{"message":"quota exhausted"}}', { status: 429 })));
     const capture = createResponse();
@@ -215,7 +215,7 @@ describe("原生觀圖析字 Vercel 函式", () => {
     vi.stubEnv("VITE_SUPABASE_PUBLISHABLE_KEY", "publishable-test-key");
     vi.stubEnv("GEMINI_API_KEY", "gemini-test-key");
     vi.stubGlobal("fetch", vi.fn()
-      .mockResolvedValueOnce(new Response("{}", { status: 200 }))
+      .mockResolvedValueOnce(new Response('{"id":"f4eadea9-c5d4-476a-9996-cc9591a6d43e"}', { status: 200 }))
       .mockResolvedValueOnce(new Response(JSON.stringify({ models: [{ name: "models/gemini-2.5-flash", supportedGenerationMethods: ["generateContent"] }] }), { status: 200 }))
       .mockRejectedValueOnce(new TypeError("upstream connection reset")));
     const capture = createResponse();
@@ -231,7 +231,7 @@ describe("原生觀圖析字 Vercel 函式", () => {
     vi.stubEnv("VITE_SUPABASE_PUBLISHABLE_KEY", "publishable-test-key");
     vi.stubEnv("GEMINI_API_KEY", "gemini-test-key");
     vi.stubGlobal("fetch", vi.fn()
-      .mockResolvedValueOnce(new Response("{}", { status: 200 }))
+      .mockResolvedValueOnce(new Response('{"id":"f4eadea9-c5d4-476a-9996-cc9591a6d43e"}', { status: 200 }))
       .mockRejectedValueOnce(new TypeError("catalog connection reset")));
     const capture = createResponse();
 
@@ -239,5 +239,19 @@ describe("原生觀圖析字 Vercel 函式", () => {
 
     expect(capture.result().statusCode).toBe(502);
     expect(capture.result().body).toMatchObject({ code: "GEMINI_CATALOG_CONNECTION", message: expect.stringContaining("照片尚未送入辨讀") });
+  });
+});
+
+describe("觀圖析字帳號限制", () => {
+  it("非指定帳號回傳 403，且不呼叫 Gemini", async () => {
+    vi.stubEnv("VITE_SUPABASE_URL", "https://example.supabase.co");
+    vi.stubEnv("VITE_SUPABASE_PUBLISHABLE_KEY", "publishable");
+    vi.stubEnv("GEMINI_API_KEY", "gemini-test-key");
+    const fetchMock = vi.fn().mockResolvedValue(new Response('{"id":"someone-else"}', { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    const capture = createResponse();
+    await handler({ method: "POST", body: { accessToken: "a".repeat(30), imageDataUrl: "data:image/jpeg;base64,AAAA" } }, capture.response);
+    expect(capture.result().statusCode).toBe(403);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });

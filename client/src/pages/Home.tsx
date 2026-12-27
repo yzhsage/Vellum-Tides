@@ -1,8 +1,9 @@
+import { localToday } from "@/lib/date";
 import { FlowInsights, FlowInsightSettings, defaultFlowInsightPreferences, type FlowInsightPreferences } from "@/components/FlowInsights";
 import { InvoiceIntake } from "@/components/InvoiceIntake";
 import { LedgerArchivePanel } from "@/components/LedgerArchivePanel";
 import { LedgerBrowser } from "@/components/LedgerBrowser";
-import { acknowledgeLedgerMutation, cacheEntries, getDeviceId, loadCachedEntries, pendingLedgerMutations, pendingMutationCount, queueLedgerMutation } from "@/lib/offline";
+import { acknowledgeLedgerMutation, cacheEntries, getDeviceId, loadCachedEntries, recallHousehold, rememberHousehold, withPending, pendingLedgerMutations, pendingMutationCount, queueLedgerMutation } from "@/lib/offline";
 import { isSupabaseConfigured, supabase } from "@/lib/supabase";
 import { fixedHandlerForUser, isMajorAllowed, MAJOR_META, MAJORS_BY_DIRECTION, normaliseTags, totalByTag, totalOutflowByMajor, type LedgerDirection, type LedgerEntry, type LedgerMajor } from "@shared/ledger";
 import { ArrowDownLeft, ArrowUpRight, BarChart3, BookOpenText, Camera, FilePlus2, Loader2, LogOut, Menu, Plus, Settings2, Tag, X } from "lucide-react";
@@ -18,7 +19,7 @@ const VIEW_LABELS: Record<View, string> = { "流向": "出入流轉", "添一頁
 
 const money = new Intl.NumberFormat("zh-TW", { style: "currency", currency: "TWD", maximumFractionDigits: 0 });
 const fmt = (value: number) => money.format(value || 0);
-const isoToday = () => new Date().toISOString().slice(0, 10);
+const isoToday = () => localToday();
 const FLOW_INSIGHT_STORAGE_KEY = "vellum-tides:flow-insight-preferences";
 const ACTIVE_VIEW_STORAGE_KEY = "vellum-tides:active-view";
 const fieldClass = "w-full rounded-xl border border-vellum-200 bg-vellum-50 px-3.5 py-2.5 text-sm text-ink-700 outline-none transition placeholder:text-ink-500/55 focus:border-moss-500 focus:ring-2 focus:ring-moss-100";
@@ -110,23 +111,32 @@ export default function Home() {
       supabase.from("households").select("title").eq("id", id).single(),
     ]);
     if (entryRes.error) toast.error(`帳頁讀取失敗：${entryRes.error.message}`);
-    else { const rows = (entryRes.data ?? []).map(row => ({ ...row, amount: Number(row.amount), tags: row.tags ?? [] })) as LedgerEntry[]; setEntries(rows); await cacheEntries(rows); }
+    else { const rows = (entryRes.data ?? []).map(row => ({ ...row, amount: Number(row.amount), tags: row.tags ?? [] })) as LedgerEntry[]; await cacheEntries(rows, id); setEntries(await withPending(rows, id)); }
     if (memberRes.error) toast.error(`成員讀取失敗：${memberRes.error.message}`); else setMembers((memberRes.data ?? []) as Member[]);
     if (invoiceRes.error) toast.error(`憑據讀取失敗：${invoiceRes.error.message}`); else setInvoices((invoiceRes.data ?? []).map(row => ({ ...row, total_amount: Number(row.total_amount), invoice_items: (row.invoice_items ?? []).map(item => ({ ...item, amount: Number(item.amount), tags: item.tags ?? [] })) })) as Invoice[]);
     if (homeRes.data?.title) setTitle(homeRes.data.title);
   };
   const flush = async () => {
-    if (!supabase || !navigator.onLine) return;
-    for (const mutation of await pendingLedgerMutations()) { const { error } = await supabase.rpc("apply_ledger_mutation", { p_payload: mutation.payload }); if (!error) await acknowledgeLedgerMutation(mutation.id); }
+    if (!supabase || !navigator.onLine) return false;
+    let failed = 0; let rejected = 0;
+    for (const mutation of await pendingLedgerMutations()) {
+      const { data, error } = await supabase.rpc("apply_ledger_mutation", { p_payload: mutation.payload });
+      if (error) { failed += 1; continue; }
+      if ((data as { accepted?: boolean } | null)?.accepted === false) rejected += 1;
+      await acknowledgeLedgerMutation(mutation.id);
+    }
+    if (failed) toast.error(`有 ${failed} 筆尚未同步`, { description: "已保留在本機，重新連線或下次開啟時會再試。" });
+    if (rejected) toast.warning(`有 ${rejected} 筆未覆寫`, { description: "雲端已有較新的版本，畫面以雲端為準。" });
     setPending(await pendingMutationCount());
     if (householdId) await reload(householdId);
+    return !failed && !rejected;
   };
   const initialise = async (nextUser: { id: string; email?: string | null }) => {
     if (!supabase || initialisedUserRef.current === nextUser.id) return;
     initialisedUserRef.current = nextUser.id;
     setUser(nextUser); setLoading(true);
-    try { const { data, error } = await supabase.rpc("ensure_personal_household", { p_title: "歲時錄 · Vellum Tides" }); if (error) throw error; const nextId = data as string; setHouseholdId(nextId); await reload(nextId); await flush(); }
-    catch (error) { setEntries(await loadCachedEntries(householdId)); toast.error(error instanceof Error ? `帳頁尚未展開：${error.message}` : "帳頁尚未展開。"); }
+    try { const { data, error } = await supabase.rpc("ensure_personal_household", { p_title: "歲時錄 · Vellum Tides" }); if (error) throw error; const nextId = data as string; setHouseholdId(nextId); rememberHousehold(nextUser.id, nextId); await reload(nextId); await flush(); }
+    catch (error) { const cachedId = recallHousehold(nextUser.id); if (cachedId) { setHouseholdId(cachedId); setEntries(await withPending(await loadCachedEntries(cachedId), cachedId)); setPending(await pendingMutationCount()); } toast.error(error instanceof Error ? `帳頁尚未展開：${error.message}` : "帳頁尚未展開。"); }
     finally { setLoading(false); }
   };
   useEffect(() => { if (!supabase) return; void supabase.auth.getSession().then(({ data }) => { if (data.session?.user) void initialise(data.session.user); }); }, []);
@@ -136,7 +146,7 @@ export default function Home() {
   useEffect(() => { window.localStorage.setItem(FLOW_INSIGHT_STORAGE_KEY, JSON.stringify(flowInsightPreferences)); }, [flowInsightPreferences]);
 
   const allTags = useMemo(() => Array.from(new Set(entries.flatMap(entry => entry.tags))).sort((a, b) => a.localeCompare(b, "zh-Hant-TW")), [entries]);
-  const currentMonth = new Date().toISOString().slice(0, 7);
+  const currentMonth = localToday().slice(0, 7);
   const currentYear = currentMonth.slice(0, 4);
   const monthly = useMemo(() => entries.filter(entry => entry.occurred_on.startsWith(currentMonth)), [entries, currentMonth]);
   const inflow = monthly.filter(entry => entry.direction === "inflow").reduce((sum, entry) => sum + Number(entry.amount), 0);
@@ -155,7 +165,7 @@ export default function Home() {
     const isEditing = Boolean(editing); const now = Date.now(); const id = editing ?? crypto.randomUUID(); const previous = entries.find(entry => entry.id === id);
     const payload: LedgerEntry = { id, household_id: householdId, direction: form.direction, major: form.major, title: form.title.trim(), amount: Math.round(Number(form.amount)), occurred_on: form.occurred_on, tags: normaliseTags(form.tags), note: form.note.trim(), handled_by: currentHandler?.user_id ?? user.id, created_by: previous?.created_by ?? user.id, updated_by: user.id, updated_at_ms: now, device_id: await getDeviceId(), deleted_at: null };
     const next = isEditing ? entries.map(entry => entry.id === id ? payload : entry) : [payload, ...entries]; setEntries(next); await cacheEntries(next); await queueLedgerMutation(payload); setPending(await pendingMutationCount()); resetForm();
-    if (navigator.onLine) { await flush(); toast.success(isEditing ? "帳頁已覆寫。" : "新帳已添入歲時錄。"); } else toast.success("已先收進離線書籤，重連後會自動補登。");
+    if (navigator.onLine) { if (await flush()) toast.success(isEditing ? "帳頁已覆寫。" : "新帳已添入歲時錄。"); } else toast.success("已先收進離線書籤，重連後會自動補登。");
     setLedgerRevision(current => current + 1);
     if (isEditing) setView("帳頁翻閱");
   };

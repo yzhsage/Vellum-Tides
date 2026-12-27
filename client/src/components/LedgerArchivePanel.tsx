@@ -1,3 +1,4 @@
+import { localToday } from "@/lib/date";
 import { supabase } from "@/lib/supabase";
 import { inspectLedgerBackup, type LedgerBackup, type LedgerBackupPreview } from "@shared/backup";
 import { ArchiveRestore, CheckCircle2, Download, Loader2, ShieldCheck, Trash2, Upload } from "lucide-react";
@@ -28,7 +29,7 @@ function downloadJson(backup: LedgerBackup) {
   const url = URL.createObjectURL(new Blob([JSON.stringify(backup, null, 2) + "\n"], { type: "application/json;charset=utf-8" }));
   const link = document.createElement("a");
   link.href = url;
-  link.download = `歲時錄-完整備份-${new Date().toISOString().slice(0, 10)}.json`;
+  link.download = `歲時錄-完整備份-${localToday()}.json`;
   link.click();
   URL.revokeObjectURL(url);
 }

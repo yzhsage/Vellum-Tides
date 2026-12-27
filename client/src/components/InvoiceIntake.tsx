@@ -1,3 +1,4 @@
+import { localToday } from "@/lib/date";
 import { MAJOR_META, MAJORS_BY_DIRECTION, normaliseTags, type LedgerMajor } from "@shared/ledger";
 import { Camera, CheckCircle2, ClipboardPaste, FilePenLine, Loader2, Plus, QrCode, Sparkles, Trash2 } from "lucide-react";
 import { BrowserMultiFormatReader } from "@zxing/browser";
@@ -23,7 +24,7 @@ class OcrRequestError extends Error {
   }
 }
 
-const emptyInvoice = (): DraftInvoice => ({ seller_name: "", invoice_number: "", invoice_date: new Date().toISOString().slice(0, 10), random_code: "", total_amount: "", barcode_text: "", confidence: null });
+const emptyInvoice = (): DraftInvoice => ({ seller_name: "", invoice_number: "", invoice_date: localToday(), random_code: "", total_amount: "", barcode_text: "", confidence: null });
 const emptyItem = (handlerId: string): DraftItem => ({ key: crypto.randomUUID(), title: "", quantity: "1", unit_price: "", amount: "", major: "", tags: "", handled_by: handlerId });
 const fieldClass = "w-full rounded-xl border border-vellum-200 bg-vellum-50 px-3.5 py-2.5 text-sm text-ink-700 outline-none transition placeholder:text-ink-500/55 focus:border-moss-500 focus:ring-2 focus:ring-moss-100";
 const metaFieldClass = "w-full sm:w-[15rem]";
@@ -204,7 +205,7 @@ export function InvoiceIntake({
     setInvoice({
       seller_name: result.seller_name,
       invoice_number: result.invoice_number,
-      invoice_date: result.invoice_date || new Date().toISOString().slice(0, 10),
+      invoice_date: result.invoice_date || localToday(),
       random_code: result.random_code,
       total_amount: result.total_amount ? String(result.total_amount) : "",
       barcode_text: "",

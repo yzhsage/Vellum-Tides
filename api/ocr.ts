@@ -10,6 +10,7 @@ type OcrErrorCode =
   | "INVALID_INPUT"
   | "SUPABASE_CONFIG"
   | "AUTH_EXPIRED"
+  | "AUTH_FORBIDDEN"
   | "GEMINI_CONFIG"
   | "GEMINI_MODEL_UNAVAILABLE"
   | "GEMINI_MODEL_CATALOG_UNAVAILABLE"
@@ -27,7 +28,8 @@ type OcrErrorCode =
 
 const majors = new Set(["food", "home", "transport", "culture", "misc", "salary", "gain", "windfall"]);
 const imageDataUrlPattern = /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/]+={0,2})$/;
-const geminiModelPriority = ["gemini-2.5-flash-lite", "gemini-2.5-flash", "gemini-2.5-pro", "gemini-3.7-flash", "gemini-3.6-flash", "gemini-3.5-flash", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite"] as const;
+const geminiModelPriority = ["gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-2.5-flash-lite", "gemini-2.5-flash", "gemini-2.5-pro", "gemini-3.7-flash", "gemini-3.6-flash", "gemini-3.5-flash", "gemini-3.1-flash-lite"] as const;
+const allowedUserIds = new Set(["f4eadea9-c5d4-476a-9996-cc9591a6d43e", "9108138a-e103-435b-a0c0-643e3af400ec"]);
 const MAX_SAFE_IMAGE_DATA_URL_LENGTH = 1_800_000;
 const MAX_OCR_ITEMS = 30;
 const MAX_SEGMENT_OCR_ITEMS = 10;
@@ -199,6 +201,9 @@ export default async function handler(req: RequestLike, res: ResponseLike) {
       headers: { apikey: supabaseKey, authorization: `Bearer ${accessToken}` },
     });
     if (!userResponse.ok) return sendError(res, 401, "AUTH_EXPIRED", "登入憑證已失效，請重新登入後再試。");
+
+    const user = asRecord(await userResponse.json().catch(() => null));
+    if (typeof user?.id !== "string" || !allowedUserIds.has(user.id)) return sendError(res, 403, "AUTH_FORBIDDEN", "此觀圖析字僅限玉瑟與石琴使用。");
 
     const geminiKey = process.env.GEMINI_API_KEY;
     if (!geminiKey) return sendError(res, 500, "GEMINI_CONFIG", "觀圖析字服務尚未設定辨讀金鑰。");

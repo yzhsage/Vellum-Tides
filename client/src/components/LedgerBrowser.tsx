@@ -1,3 +1,4 @@
+import { localToday } from "@/lib/date";
 import { supabase } from "@/lib/supabase";
 import { MAJOR_META, type LedgerDirection, type LedgerEntry, type LedgerMajor } from "@shared/ledger";
 import { ArrowDownLeft, ArrowUpRight, ChevronDown, Download, Filter, Loader2, Tag } from "lucide-react";
@@ -147,7 +148,7 @@ export function LedgerBrowser({ householdId, members, revision, onEdit, onRemove
     const rows = entries.map(entry => [entry.occurred_on, entry.direction === "outflow" ? "散逸" : "入納", MAJOR_META[entry.major].label, entry.title, entry.amount, entry.tags.join(" "), members.find(member => member.user_id === entry.handled_by)?.display_name ?? "", entry.note]);
     const value = [header, ...rows].map(row => row.map(cell => `"${String(cell).replace(/"/g, '""')}"`).join(",")).join("\n");
     const url = URL.createObjectURL(new Blob(["\ufeff" + value], { type: "text/csv;charset=utf-8" }));
-    const link = document.createElement("a"); link.href = url; link.download = `歲時錄-已展開帳頁-${new Date().toISOString().slice(0, 10)}.csv`; link.click(); URL.revokeObjectURL(url);
+    const link = document.createElement("a"); link.href = url; link.download = `歲時錄-已展開帳頁-${localToday()}.csv`; link.click(); URL.revokeObjectURL(url);
   };
   const clearFilters = () => setFilters(initialFilters);
   const remove = async (entry: LedgerEntry) => {
